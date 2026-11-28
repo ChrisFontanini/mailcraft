@@ -49,6 +49,9 @@ pub(crate) struct Unsubscribing {
     waiting: VecDeque<(u64, String)>,
     /// What came of unsubscribing, by message.
     said: HashMap<u64, Outcome>,
+    /// And by sender ([`sender_key`](mailcraft_engine::cmd::unsubscribe::sender_key)), whichever
+    /// of their messages it was from: what Senders says on a sender's row.
+    by_sender: HashMap<String, Outcome>,
     /// The right-click menu's answer ([`any_offered`]): for which mailbox revision and selection.
     menu: Option<(u64, Vec<u64>, bool)>,
 }
@@ -79,13 +82,22 @@ impl Unsubscribing {
     fn busy(&self) -> bool {
         self.flying.is_some() || !self.waiting.is_empty()
     }
+}
 
-    fn say(&mut self, id: u64, outcome: Outcome) {
-        if self.said.len() >= MAX_KEPT && !self.said.contains_key(&id) {
-            self.said.clear();
-        }
-        self.said.insert(id, outcome);
+/// What came of unsubscribing from message `id`, kept for the message and for its sender.
+pub(crate) fn say(app: &mut MailApp, id: u64, outcome: Outcome) {
+    let sender = app.session.mailbox.message(id).map(mailcraft_engine::cmd::unsubscribe::sender_key);
+    let u = &mut app.unsubscribing;
+    if u.said.len() >= MAX_KEPT && !u.said.contains_key(&id) {
+        u.said.clear();
     }
+    if let Some(sender) = sender.filter(|s| !s.is_empty()) {
+        if u.by_sender.len() >= MAX_KEPT && !u.by_sender.contains_key(&sender) {
+            u.by_sender.clear();
+        }
+        u.by_sender.insert(sender, outcome.clone());
+    }
+    u.said.insert(id, outcome);
 }
 
 /// The answer of the one-click unsubscribe on its way, once it has come; then the next waiting.
@@ -98,7 +110,7 @@ pub(crate) fn poll(app: &mut MailApp) {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(tl!("the request was lost").to_string()),
         };
         app.unsubscribing.flying = None;
-        app.unsubscribing.say(id, if let Err(why) = answer { Outcome::Failed(why) } else { Outcome::Accepted });
+        say(app, id, if let Err(why) = answer { Outcome::Failed(why) } else { Outcome::Accepted });
     }
     // One at a time: each list's server is asked once, and none waits on another's slowness long.
     // Under Work Offline nothing goes to a server: the next waits, kept, until it is turned off.
@@ -108,14 +120,20 @@ pub(crate) fn poll(app: &mut MailApp) {
     if let Some((id, url)) = app.unsubscribing.waiting.pop_front() {
         match &app.services.unsubscribe {
             Some(post) => app.unsubscribing.flying = Some((id, post(url))),
-            None => app.unsubscribing.say(id, Outcome::Failed(tl!("this build can't unsubscribe in one click").to_string())),
+            None => say(app, id, Outcome::Failed(tl!("this build can't unsubscribe in one click").to_string())),
         }
     }
 }
 
-/// What came of unsubscribing from message `id`, once something has: Senders says it on its row.
-pub(crate) fn outcome(app: &MailApp, id: u64) -> Option<Outcome> {
-    app.unsubscribing.said.get(&id).cloned()
+/// What came of unsubscribing from `sender` (by any of their messages), once something has:
+/// Senders says it on its row.
+pub(crate) fn outcome(app: &MailApp, sender: &str) -> Option<Outcome> {
+    app.unsubscribing.by_sender.get(sender).cloned()
+}
+
+/// How many one-click requests are waiting their turn (not the one on its way): what Stop drops.
+pub(crate) fn waiting(app: &MailApp) -> usize {
+    app.unsubscribing.waiting.len()
 }
 
 /// How many one-click requests are on their way or waiting their turn.
@@ -437,7 +455,7 @@ fn many(app: &mut MailApp, p: &Value) -> Result<Value, String> {
             left_out += 1;
             continue;
         }
-        app.unsubscribing.say(id, Outcome::Queued);
+        say(app, id, Outcome::Queued);
         mail += 1;
     }
     poll(app);
@@ -474,7 +492,7 @@ fn unsubscribe(app: &mut MailApp, p: &Value) -> Result<Value, String> {
         }
         Some("mail") => {
             app.session.run("mail.unsubscribe", &json!({"id": id, "send": true})).map_err(|e| e.to_string())?;
-            app.unsubscribing.say(id, Outcome::Queued);
+            say(app, id, Outcome::Queued);
             Ok(json!({"message": id, "way": "mail", "sent": true}))
         }
         Some("page") => {
@@ -483,7 +501,7 @@ fn unsubscribe(app: &mut MailApp, p: &Value) -> Result<Value, String> {
             }
             let Some(ctx) = app.ctx.clone() else { return Err(tl!("The window isn't up yet.").to_string()) };
             ctx.open_url(egui::OpenUrl::new_tab(url.clone()));
-            app.unsubscribing.say(id, Outcome::Opened);
+            say(app, id, Outcome::Opened);
             Ok(json!({"message": id, "way": "page", "url": url}))
         }
         _ => Err(tl!("This message doesn't say how to unsubscribe from it.").to_string()),

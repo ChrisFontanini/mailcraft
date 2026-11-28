@@ -93,10 +93,12 @@ impl Senders {
         self.rows.iter().filter(|r| self.ticked.contains(&r.sender))
     }
 
-    /// The newest message of each ticked sender that offers a way, and isn't unsubscribed from
-    /// already: what Unsubscribe goes ahead with.
+    /// The newest message of each ticked sender that offers a way MailCraft takes itself (one
+    /// click, or by mail; a page is opened from a message), and isn't unsubscribed from already
+    /// (a failed one is tried again): what Unsubscribe goes ahead with.
     pub(crate) fn to_unsubscribe(&self, app: &MailApp) -> Vec<Id> {
-        self.ticked_rows().filter(|r| r.way.is_some() && unsub::outcome(app, r.newest).is_none()).map(|r| r.newest).collect()
+        let done = |r: &Row| matches!(unsub::outcome(app, &r.sender), Some(o) if !matches!(o, unsub::Outcome::Failed(_)));
+        self.ticked_rows().filter(|r| takes_itself(app, r) && !done(r)).map(|r| r.newest).collect()
     }
 
     /// Every message in the folder of the ticked senders: what Delete All and Move All act on.
@@ -133,7 +135,9 @@ impl Senders {
         if pending > 0 {
             ui.horizontal(|ui| {
                 ui.label(tln!(pending as u64, "Unsubscribing: {n} list left.", "Unsubscribing: {n} lists left."));
-                if ui.link(tl!("Stop")).on_hover_text(tl!("The lists not yet asked aren't asked; the one being asked still is.")).clicked() {
+                if unsub::waiting(app) > 0
+                    && ui.link(tl!("Stop")).on_hover_text(tl!("The lists not yet asked aren't asked; the one being asked still is.")).clicked()
+                {
                     unsub::stop(app);
                 }
             });
@@ -154,7 +158,9 @@ impl Senders {
                 then = Some(vec![("mail.delete".to_string(), json!({"ids": self.their_messages(app)}))]);
             }
             let tip = tl!("Each ticked sender's newest message says how: MailCraft asks first.");
-            if primary_button(ui, tl!("Unsubscribe"), !unsubscribe.is_empty()).on_hover_text(tip).clicked() && !unsubscribe.is_empty() {
+            // One unsubscribe at a time: the button waits for the requests on their way.
+            let can = !unsubscribe.is_empty() && pending == 0;
+            if primary_button(ui, tl!("Unsubscribe"), can).on_hover_text(tip).clicked() && can {
                 then = Some(vec![("ui.unsubscribeMany".to_string(), json!({"ids": unsubscribe}))]);
             }
         });
@@ -199,7 +205,8 @@ impl Senders {
                     });
                     ui.label(r.messages.to_string());
                     let share = r.unread.saturating_mul(100).checked_div(r.messages).unwrap_or(0);
-                    ui.label(format!("{share} %"));
+                    // The count beside the share: 1 of 1 000 is 0 %, and isn't none.
+                    ui.label(format!("{} ({share} %)", r.unread));
                     ui.label(crate::dates::list_label(r.last, now, app.session.offset_at(r.last), twelve));
                     let (said, tip) = way_text(app, r);
                     let resp = ui.label(RichText::new(said).color(if r.way.is_some() { t.text } else { t.text_dim }));
@@ -215,7 +222,7 @@ impl Senders {
 
 /// How a sender's row says it can be unsubscribed from, or what came of it, and why not.
 fn way_text(app: &MailApp, r: &Row) -> (String, String) {
-    match unsub::outcome(app, r.newest) {
+    match unsub::outcome(app, &r.sender) {
         Some(unsub::Outcome::Accepted) => return (tl!("Unsubscribed").to_string(), String::new()),
         Some(unsub::Outcome::Queued) => return (tl!("Request in your Outbox").to_string(), String::new()),
         Some(unsub::Outcome::Opened) => return (tl!("Page opened").to_string(), String::new()),
@@ -227,6 +234,16 @@ fn way_text(app: &MailApp, r: &Row) -> (String, String) {
         Some("oneClick" | "page") => (tl!("On its own page").to_string(), tl!("Open one of its messages to unsubscribe there.").to_string()),
         Some("mail") => (tl!("By mail").to_string(), String::new()),
         _ => ("—".to_string(), r.why.clone()),
+    }
+}
+
+/// Whether MailCraft unsubscribes from `r` itself: in one click (with a host that can post), or by
+/// mail. A sender with only a page of its own is unsubscribed from one of its messages.
+fn takes_itself(app: &MailApp, r: &Row) -> bool {
+    match r.way.as_deref() {
+        Some("oneClick") => app.services.unsubscribe.is_some(),
+        Some("mail") => true,
+        _ => false,
     }
 }
 

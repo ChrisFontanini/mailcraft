@@ -29,6 +29,9 @@ fn window(app: MailApp) -> egui_kittest::Harness<'static, MailApp> {
 
 const NOW: i64 = 1_791_993_600;
 
+/// The hop at which the account's server took the mail in: what it wrote of it lies above.
+const INTAKE: &str = "from mail.sender.example (mail.sender.example [198.51.100.7]) by mx.example.org with ESMTPS id 1";
+
 /// A window on Avery's mailbox whose Inbox has mail from three senders: two from the list (one
 /// read), one from a shop, one unvouched from a "bank". The ids, in that order.
 fn app() -> (MailApp, Vec<u64>) {
@@ -51,6 +54,8 @@ fn app() -> (MailApp, Vec<u64>) {
         if vouched {
             headers.push(("Authentication-Results".into(), format!("mx.example.org; dmarc=pass header.from={domain}")));
         }
+        // What the account's server wrote lies above the hop where it took the mail in.
+        headers.push(("Received".into(), INTAKE.into()));
         let m = Message {
             folder: inbox,
             from: Address::new("", from),
@@ -59,6 +64,8 @@ fn app() -> (MailApp, Vec<u64>) {
             date: NOW - ago,
             read,
             headers,
+            // Split as a message read by this version is.
+            hops_kept: true,
             ..Message::default()
         };
         ids.push(mailbox.add_message(m).unwrap());
@@ -100,10 +107,11 @@ fn unsubscribe_asks_about_each_ticked_senders_newest_message() {
     let (mut app, ids) = app();
     app.run("mail.senders", json!({})).unwrap();
     let d = senders(&mut app);
-    d.ticked.extend(["letter@news.example".to_string(), "alerts@bank.example".to_string()]);
-    // The bank's mail offers nothing: only the list's newest message goes ahead.
+    d.ticked.extend(["letter@news.example".to_string(), "deals@shop.example".to_string(), "alerts@bank.example".to_string()]);
+    // The bank's mail offers nothing, and the list only a page of its own, opened from one of its
+    // messages: only the shop's request by mail goes ahead.
     if let Some(Dialog::Senders(d)) = &app.dialog {
-        assert_eq!(d.to_unsubscribe(&app), [ids[1]]);
+        assert_eq!(d.to_unsubscribe(&app), [ids[2]]);
     }
     let mut harness = window(app);
     harness.run_steps(2);
@@ -113,7 +121,7 @@ fn unsubscribe_asks_about_each_ticked_senders_newest_message() {
     match &harness.state().dialog {
         Some(Dialog::Confirm { command, params, .. }) => {
             assert_eq!(command, "ui.unsubscribeMany");
-            assert_eq!(params["ids"], json!([ids[1]]));
+            assert_eq!(params["ids"], json!([ids[2]]));
         }
         _ => panic!("no question was asked"),
     }
@@ -150,4 +158,41 @@ fn move_all_selects_their_messages_and_asks_where() {
     selected.sort_unstable();
     assert_eq!(selected, [ids[0], ids[1]]);
     assert!(matches!(&app.dialog, Some(d) if d.name() == "moveItems"));
+}
+
+#[test]
+fn a_sender_unsubscribed_from_is_left_out_whichever_message_it_was_and_a_failed_one_is_tried_again() {
+    use crate::reading::unsubscribe::{Outcome, say};
+    let (mut app, ids) = app();
+    app.run("mail.senders", json!({})).unwrap();
+    senders(&mut app).ticked.insert("deals@shop.example".to_string());
+    let to_unsubscribe = |app: &MailApp| match &app.dialog {
+        Some(Dialog::Senders(d)) => d.to_unsubscribe(app),
+        _ => panic!("Senders isn't open"),
+    };
+    say(&mut app, ids[2], Outcome::Failed("refused".into()));
+    assert_eq!(to_unsubscribe(&app), [ids[2]], "a failed one can be tried again");
+    say(&mut app, ids[2], Outcome::Queued);
+    assert!(to_unsubscribe(&app).is_empty());
+    // New mail from the shop: its row's newest message is another, and the sender is still left out.
+    let inbox = app.session.view.folder;
+    let newer = Message {
+        folder: inbox,
+        from: Address::new("", "Deals@Shop.example"),
+        subject: "issue 5".into(),
+        uid: 9,
+        date: NOW,
+        headers: vec![
+            ("List-Unsubscribe".into(), "<mailto:leave@shop.example>".into()),
+            ("Authentication-Results".into(), "mx.example.org; dmarc=pass header.from=shop.example".into()),
+            ("Received".into(), INTAKE.into()),
+        ],
+        hops_kept: true,
+        ..Message::default()
+    };
+    let newer = app.session.mailbox.add_message(newer).unwrap();
+    app.run("mail.senders", json!({})).unwrap();
+    senders(&mut app).ticked.insert("deals@shop.example".to_string());
+    assert_eq!(senders(&mut app).rows.iter().find(|r| r.sender == "deals@shop.example").map(|r| r.newest), Some(newer));
+    assert!(to_unsubscribe(&app).is_empty());
 }

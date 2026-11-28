@@ -220,7 +220,7 @@ fn stop_drops_the_one_click_requests_still_waiting() {
     assert_eq!(super::pending(&app), 2);
     assert_eq!(super::stop(&mut app), 2);
     assert_eq!(super::pending(&app), 0);
-    assert!(super::outcome(&app, 1).is_none(), "a request dropped unasked says nothing came of it");
+    assert!(!app.unsubscribing.said.contains_key(&1), "a request dropped unasked says nothing came of it");
 }
 
 /// A host that keeps each one-click unsubscribe waiting for its answer; the addresses asked, and
