@@ -52,6 +52,9 @@ pub(crate) struct Unsubscribing {
     /// And by sender ([`sender_key`](mailcraft_engine::cmd::unsubscribe::sender_key)), whichever
     /// of their messages it was from: what Senders says on a sender's row.
     by_sender: HashMap<String, Outcome>,
+    /// The sender of each one-click request on its way or waiting, taken as it was sent: the
+    /// message may be gone (Delete All) by the time the answer comes.
+    sender_of: HashMap<u64, String>,
     /// The right-click menu's answer ([`any_offered`]): for which mailbox revision and selection.
     menu: Option<(u64, Vec<u64>, bool)>,
 }
@@ -86,18 +89,34 @@ impl Unsubscribing {
 
 /// What came of unsubscribing from message `id`, kept for the message and for its sender.
 pub(crate) fn say(app: &mut MailApp, id: u64, outcome: Outcome) {
-    let sender = app.session.mailbox.message(id).map(mailcraft_engine::cmd::unsubscribe::sender_key);
+    let sender = app.unsubscribing.sender_of.remove(&id).or_else(|| sender_of(app, id));
     let u = &mut app.unsubscribing;
     if u.said.len() >= MAX_KEPT && !u.said.contains_key(&id) {
         u.said.clear();
     }
-    if let Some(sender) = sender.filter(|s| !s.is_empty()) {
+    if let Some(sender) = sender {
         if u.by_sender.len() >= MAX_KEPT && !u.by_sender.contains_key(&sender) {
-            u.by_sender.clear();
+            // Full: the failures go first, so that a sender unsubscribed from stays left out.
+            u.by_sender.retain(|_, o| !matches!(o, Outcome::Failed(_)));
+            if u.by_sender.len() >= MAX_KEPT {
+                u.by_sender.clear();
+            }
         }
         u.by_sender.insert(sender, outcome.clone());
     }
     u.said.insert(id, outcome);
+}
+
+/// Who message `id` is from, as Senders counts them; `None` when it is gone or has no address.
+fn sender_of(app: &MailApp, id: u64) -> Option<String> {
+    app.session.mailbox.message(id).map(mailcraft_engine::cmd::unsubscribe::sender_key).filter(|s| !s.is_empty())
+}
+
+/// A one-click request for `id` sent or queued: its sender is kept until the answer.
+fn keep_sender(app: &mut MailApp, id: u64) {
+    if let Some(sender) = sender_of(app, id) {
+        app.unsubscribing.sender_of.insert(id, sender);
+    }
 }
 
 /// The answer of the one-click unsubscribe on its way, once it has come; then the next waiting.
@@ -145,7 +164,9 @@ pub(crate) fn pending(app: &MailApp) -> usize {
 /// can't be called back, and its answer is still said). How many were dropped.
 pub(crate) fn stop(app: &mut MailApp) -> usize {
     let dropped = app.unsubscribing.waiting.len();
-    app.unsubscribing.waiting.clear();
+    for (id, _) in std::mem::take(&mut app.unsubscribing.waiting) {
+        app.unsubscribing.sender_of.remove(&id);
+    }
     dropped
 }
 
@@ -446,6 +467,7 @@ fn many(app: &mut MailApp, p: &Value) -> Result<Value, String> {
         if app.unsubscribing.waiting.len() < MAX_KEPT {
             app.unsubscribing.said.remove(&id);
             app.unsubscribing.waiting.push_back((id, url));
+            keep_sender(app, id);
             click += 1;
         }
     }
@@ -488,6 +510,7 @@ fn unsubscribe(app: &mut MailApp, p: &Value) -> Result<Value, String> {
             let Some(post) = &app.services.unsubscribe else { return Err(tl!("This build can't unsubscribe in one click.").to_string()) };
             app.unsubscribing.flying = Some((id, post(url)));
             app.unsubscribing.said.remove(&id);
+            keep_sender(app, id);
             Ok(json!({"message": id, "way": "oneClick", "started": true}))
         }
         Some("mail") => {

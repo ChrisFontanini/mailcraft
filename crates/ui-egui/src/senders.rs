@@ -117,6 +117,19 @@ impl Senders {
             RichText::new(tl!("Tick senders to unsubscribe from their lists, or to delete or move all their messages in this folder."))
                 .color(t.text_dim),
         );
+        // The one-click requests on their way, one at a time, which can be stopped: said in an
+        // empty folder too.
+        let pending = unsub::pending(app);
+        if pending > 0 {
+            ui.horizontal(|ui| {
+                ui.label(tln!(pending as u64, "Unsubscribing: {n} list left.", "Unsubscribing: {n} lists left."));
+                if unsub::waiting(app) > 0
+                    && ui.link(tl!("Stop")).on_hover_text(tl!("The lists not yet asked aren't asked; the one being asked still is.")).clicked()
+                {
+                    unsub::stop(app);
+                }
+            });
+        }
         if self.rows.is_empty() {
             ui.label(tl!("No messages in this folder."));
             let mut ok = enter;
@@ -129,18 +142,6 @@ impl Senders {
                 RichText::new(tln!(self.more, "and {n} more sender, with fewer messages", "and {n} more senders, with fewer messages"))
                     .color(t.text_dim),
             );
-        }
-        // The one-click requests on their way, one at a time, which can be stopped.
-        let pending = unsub::pending(app);
-        if pending > 0 {
-            ui.horizontal(|ui| {
-                ui.label(tln!(pending as u64, "Unsubscribing: {n} list left.", "Unsubscribing: {n} lists left."));
-                if unsub::waiting(app) > 0
-                    && ui.link(tl!("Stop")).on_hover_text(tl!("The lists not yet asked aren't asked; the one being asked still is.")).clicked()
-                {
-                    unsub::stop(app);
-                }
-            });
         }
         let unsubscribe = self.to_unsubscribe(app);
         let any = !self.ticked.is_empty();

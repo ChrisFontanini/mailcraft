@@ -521,3 +521,26 @@ fn under_work_offline_the_next_list_waits_and_is_kept() {
     poll(&mut app);
     assert_eq!(asked.lock().unwrap().len(), 2);
 }
+
+#[test]
+fn a_sender_is_kept_unsubscribed_from_though_its_message_went_before_the_answer() {
+    let (mut app, id) = list_app(&ONE_CLICK);
+    let (_, answers) = held_host(&mut app);
+    app.execute("ui.unsubscribeMany", json!({"ids": [id]})).unwrap();
+    // Delete All runs, or a sync takes the message away, while the list's server is asked.
+    app.session.mailbox.messages.remove(&id);
+    answers.lock().unwrap()[0].send(Ok(())).unwrap();
+    poll(&mut app);
+    assert_eq!(super::outcome(&app, "letter@news.example"), Some(Outcome::Accepted));
+    assert!(app.unsubscribing.sender_of.is_empty(), "nothing kept once answered");
+}
+
+#[test]
+fn stop_forgets_the_senders_of_the_requests_it_drops() {
+    let (mut app, first) = list_app(&ONE_CLICK);
+    let second = add(&mut app, "deals@shop.example", "<https://shop.example/leave>");
+    let _held = held_host(&mut app);
+    app.execute("ui.unsubscribeMany", json!({"ids": [first, second]})).unwrap();
+    assert_eq!(super::stop(&mut app), 1);
+    assert_eq!(app.unsubscribing.sender_of.len(), 1, "only the one on its way");
+}
