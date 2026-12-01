@@ -196,3 +196,19 @@ fn a_sender_unsubscribed_from_is_left_out_whichever_message_it_was_and_a_failed_
     assert_eq!(senders(&mut app).rows.iter().find(|r| r.sender == "deals@shop.example").map(|r| r.newest), Some(newer));
     assert!(to_unsubscribe(&app).is_empty());
 }
+
+#[test]
+fn a_ticked_sender_whose_message_went_since_the_list_was_counted_doesnt_fail_the_others() {
+    let (mut app, ids) = app();
+    app.run("mail.senders", json!({})).unwrap();
+    let all: Vec<String> = senders(&mut app).rows.iter().map(|r| r.sender.clone()).collect();
+    senders(&mut app).ticked.extend(all);
+    let to_unsubscribe = |app: &MailApp| match &app.dialog {
+        Some(Dialog::Senders(d)) => d.to_unsubscribe(app),
+        _ => panic!("Senders isn't open"),
+    };
+    assert_eq!(to_unsubscribe(&app), [ids[2]]);
+    // The shop's message goes for good (a sync) while Senders is open: it isn't asked about.
+    app.session.mailbox.remove_message(ids[2]).unwrap();
+    assert!(to_unsubscribe(&app).is_empty(), "a message gone is left out, not sent to fail the others");
+}

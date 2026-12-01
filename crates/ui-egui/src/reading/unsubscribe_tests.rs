@@ -503,6 +503,24 @@ fn more_requests_by_mail_than_a_question_lists_are_refused() {
 }
 
 #[test]
+fn an_agent_naming_more_requests_by_mail_than_a_yes_sends_is_refused_before_the_owner_is_asked() {
+    let (mut app, _) = list_app(&[]);
+    let shop = add_at(&mut app, "deals@shop.example", 60, &[("List-Unsubscribe", "<mailto:leave@shop.example>")]);
+    let gate = |app: &mut MailApp, n: u64| {
+        let mail: Vec<u64> = std::iter::once(shop).chain((1..n).map(|k| 10_000 + k)).collect();
+        let (req, _rx) =
+            crate::control::ControlRequest::new("engine.execute", json!({"command": "ui.unsubscribeMany", "params": {"ids": [shop], "mail": mail}}));
+        crate::control::handle(app, &egui::Context::default(), &req.from_agent(Vec::new()))
+    };
+    let out = gate(&mut app, 21);
+    assert!(matches!(out, crate::control::Outcome::Done(ref v) if v["ok"] == false), "refused at once");
+    assert!(app.asking.is_empty(), "the owner isn't asked about what a yes wouldn't send");
+    let out = gate(&mut app, 20);
+    assert!(!matches!(out, crate::control::Outcome::Done(_)), "20 are asked about");
+    assert!(app.asking.front().is_some_and(|a| !a.what.contains("more")), "each of the 20 is in the question");
+}
+
+#[test]
 fn under_work_offline_the_next_list_waits_and_is_kept() {
     let (mut app, first) = list_app(&ONE_CLICK);
     let second = add(&mut app, "deals@shop.example", "<https://shop.example/leave>");

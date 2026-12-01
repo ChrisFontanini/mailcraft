@@ -95,10 +95,12 @@ impl Senders {
 
     /// The newest message of each ticked sender that offers a way MailCraft takes itself (one
     /// click, or by mail; a page is opened from a message), and isn't unsubscribed from already
-    /// (a failed one is tried again): what Unsubscribe goes ahead with.
+    /// (a failed one is tried again): what Unsubscribe goes ahead with. A message gone since the
+    /// list was counted (a sync, Delete All) is left out, so that it doesn't fail the others.
     pub(crate) fn to_unsubscribe(&self, app: &MailApp) -> Vec<Id> {
         let done = |r: &Row| matches!(unsub::outcome(app, &r.sender), Some(o) if !matches!(o, unsub::Outcome::Failed(_)));
-        self.ticked_rows().filter(|r| takes_itself(app, r) && !done(r)).map(|r| r.newest).collect()
+        let here = |r: &Row| app.session.mailbox.message(r.newest).is_some();
+        self.ticked_rows().filter(|r| takes_itself(app, r) && !done(r) && here(r)).map(|r| r.newest).collect()
     }
 
     /// Every message in the folder of the ticked senders: what Delete All and Move All act on.

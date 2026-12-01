@@ -338,7 +338,7 @@ fn mail_named(p: &Value) -> Result<Vec<u64>, String> {
 }
 
 /// The most requests by mail one question lists, and a yes sends.
-pub(crate) const MAX_MAIL_ASKED: usize = 20;
+pub(crate) const MAX_MAIL_ASKED: usize = mailcraft_engine::agent::MAX_UNSUBSCRIBE_MAIL;
 
 /// What `mail.unsubscribeMany` says of the messages, as this window takes it: one click (here a
 /// page without a host to post with), the requests by mail (message, address, subject), pages,
