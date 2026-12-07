@@ -14564,14 +14564,6 @@ msgstr[0] "Imprimindo {n} página em {printer}"
 msgstr[1] "Imprimindo {n} páginas em {printer}"
 
 #. interface
-#: crates/ui-egui/src/printing.rs
-#, fuzzy
-msgid "Printing {n} page on {printer}. Only the first {n} page is printed: the rest is left out"
-msgid_plural "Printing {n} pages on {printer}. Only the first {n} pages are printed: the rest is left out"
-msgstr[0] "Imprimindo {n} página em {printer}. Somente a primeira página é impressa: o restante fica de fora"
-msgstr[1] "Imprimindo {n} páginas em {printer}. Somente as primeiras {n} páginas são impressas: o restante fica de fora"
-
-#. interface
 #: crates/ui-egui/src/mail_view.rs
 #, fuzzy
 msgid "Print…"
@@ -19998,6 +19990,12 @@ msgstr "O arquivo não contém eventos."
 #, fuzzy
 msgid "The file is larger than an OpenPGP key can be."
 msgstr "O arquivo é maior do que uma chave OpenPGP pode ser."
+
+#. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
+msgid "The file to print couldn't be written."
+msgstr "Não foi possível gravar o arquivo a imprimir."
 
 #. interface
 #: crates/ui-egui/src/printing.rs
@@ -31049,6 +31047,12 @@ msgstr "−Linhas"
 #, fuzzy
 #~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
 #~ msgstr "Enviado como escrito, sem nada que execute ou rastreie. Imagens vêm do endereço web, e os programas dos destinatários decidem se carregam. Uma mensagem que você escreve mostra uma cópia mais simples desta assinatura; se editá-la lá, essa cópia é enviada."
+
+#, fuzzy
+#~ msgid "Printing {n} page on {printer}. Only the first {n} page is printed: the rest is left out"
+#~ msgid_plural "Printing {n} pages on {printer}. Only the first {n} pages are printed: the rest is left out"
+#~ msgstr[0] "Imprimindo {n} página em {printer}. Somente a primeira página é impressa: o restante fica de fora"
+#~ msgstr[1] "Imprimindo {n} páginas em {printer}. Somente as primeiras {n} páginas são impressas: o restante fica de fora"
 
 #, fuzzy
 #~ msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."

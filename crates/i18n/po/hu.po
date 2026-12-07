@@ -14543,14 +14543,6 @@ msgstr[0] "{n} oldal nyomtatása ezen: {printer}"
 msgstr[1] "{n} oldal nyomtatása ezen: {printer}"
 
 #. interface
-#: crates/ui-egui/src/printing.rs
-#, fuzzy
-msgid "Printing {n} page on {printer}. Only the first {n} page is printed: the rest is left out"
-msgid_plural "Printing {n} pages on {printer}. Only the first {n} pages are printed: the rest is left out"
-msgstr[0] "{n} oldal nyomtatása ezen: {printer}. Csak az első oldal kerül nyomtatásra: a többi kimarad"
-msgstr[1] "{n} oldal nyomtatása ezen: {printer}. Csak az első {n} oldal kerül nyomtatásra: a többi kimarad"
-
-#. interface
 #: crates/ui-egui/src/mail_view.rs
 #, fuzzy
 msgid "Print…"
@@ -19967,6 +19959,12 @@ msgstr "A fájl nem tartalmaz eseményt."
 #, fuzzy
 msgid "The file is larger than an OpenPGP key can be."
 msgstr "A fájl nagyobb, mint egy OpenPGP kulcs lehet."
+
+#. interface
+#: crates/ui-egui/src/printing.rs
+#, fuzzy
+msgid "The file to print couldn't be written."
+msgstr "A nyomtatandó fájlt nem sikerült megírni."
 
 #. interface
 #: crates/ui-egui/src/printing.rs
@@ -31012,6 +31010,12 @@ msgstr "−Sorok"
 #, fuzzy
 #~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
 #~ msgstr "A képek a webcímükről származnak, és a címzettek programjai döntik el, hogy betöltik-e őket. Az Ön által írt üzenet az aláírás egyszerűbb másolatát mutatja; ha ott szerkeszti, akkor azt helyette küldik el."
+
+#, fuzzy
+#~ msgid "Printing {n} page on {printer}. Only the first {n} page is printed: the rest is left out"
+#~ msgid_plural "Printing {n} pages on {printer}. Only the first {n} pages are printed: the rest is left out"
+#~ msgstr[0] "{n} oldal nyomtatása ezen: {printer}. Csak az első oldal kerül nyomtatásra: a többi kimarad"
+#~ msgstr[1] "{n} oldal nyomtatása ezen: {printer}. Csak az első {n} oldal kerül nyomtatásra: a többi kimarad"
 
 #, fuzzy
 #~ msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."
