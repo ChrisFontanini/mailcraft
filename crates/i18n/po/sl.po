@@ -17195,8 +17195,9 @@ msgstr "Poslano"
 
 #. interface
 #: crates/ui-egui/src/signatures.rs
-msgid "Sent as written, without anything that runs or tracks. Embedded pictures are included in the message; recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
-msgstr ""
+#, fuzzy
+msgid "Sent as written, without anything that runs or tracks. Up to 32 embedded PNG, JPEG, GIF or WebP pictures are included; additional or unsupported pictures are omitted. Recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
+msgstr "Poslano tako, kot je napisano, brez vsebine, ki se izvaja ali sledi uporabnikom. Vključenih je največ 32 vdelanih slik PNG, JPEG, GIF ali WebP; dodatne ali nepodprte slike so izpuščene. Programi prejemnikov odločijo, ali bodo naložili slike s spleta. Urejanje podpisa kot besedila namesto tega pošlje poenostavljeno kopijo."
 
 #. name
 #: crates/ui-egui/src/forms.rs
@@ -21581,8 +21582,8 @@ msgstr "Ni česa nadomestiti: spremembe tega okna se sproti shranjujejo v tem br
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
 #, fuzzy
-msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."
-msgstr "Bilo je tudi besedilo in datoteke, ki niso bili šifrirani in jih ni nihče podpisal. Tu niso prikazani."
+msgid "There was also text and files that weren't encrypted, and nobody signed them. The text isn't shown here; the files are listed first, marked not encrypted."
+msgstr "Bilo je tudi besedilo in datoteke, ki niso bile šifrirane in jih ni nihče podpisal. Besedilo tu ni prikazano; datoteke so navedene najprej, označene kot nešifrirane."
 
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
@@ -21593,12 +21594,12 @@ msgstr "Bilo je tudi besedilo, ki ni bilo šifrirano in ga ni nihče podpisal. T
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
 #, fuzzy
-msgid "There was also {n} file that wasn't encrypted. It isn't shown here."
-msgid_plural "There were also {n} files that weren't encrypted. They aren't shown here."
-msgstr[0] "Bila je tudi {n} datoteka, ki ni bila šifrirana. Tu ni prikazana."
-msgstr[1] "Bili sta tudi {n} datoteki, ki nista bili šifrirani. Tu nista prikazani."
-msgstr[2] "Bile so tudi {n} datoteke, ki niso bile šifrirane. Tu niso prikazane."
-msgstr[3] "Bilo je tudi {n} datotek, ki niso bile šifrirane. Tu niso prikazane."
+msgid "There was also {n} file that wasn't encrypted. It is listed first, marked not encrypted."
+msgid_plural "There were also {n} files that weren't encrypted. They are listed first, marked not encrypted."
+msgstr[0] "Bila je tudi {n} datoteka, ki ni bila šifrirana. Navedena je najprej, označena kot nešifrirana."
+msgstr[1] "Bili sta tudi {n} datoteki, ki nista bili šifrirani. Navedeni sta najprej, označeni kot nešifrirani."
+msgstr[2] "Bile so tudi {n} datoteke, ki niso bile šifrirane. Navedene so najprej, označene kot nešifrirane."
+msgstr[3] "Bilo je tudi {n} datotek, ki niso bile šifrirane. Navedene so najprej, označene kot nešifrirane."
 
 #. interface
 #: crates/ui-egui/src/reading/signature.rs
@@ -27770,6 +27771,12 @@ msgid "the result is for another account"
 msgstr "rezultat je za drug račun"
 
 #. what a command says
+#: crates/engine/src/cmd/zimbra_mail.rs
+#, fuzzy
+msgid "the result names no Zimbra server"
+msgstr "rezultat ne navaja nobenega strežnika Zimbra"
+
+#. what a command says
 #: crates/engine/src/cmd/ews_mail.rs
 #, fuzzy
 msgid "the result would make this account keep more sync state than is taken in"
@@ -31450,6 +31457,18 @@ msgstr "−Vrstice"
 #, fuzzy
 #~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
 #~ msgstr "Pošlje se, kot je napisano, brez vsega, kar se zažene ali sledi. Slike pridejo s svojega spletnega naslova, programi prejemnikov pa odločijo, ali jih naložijo. Sporočilo, ki ga pišete, pokaže preprostejšo kopijo tega podpisa; če jo tam uredite, se namesto tega pošlje ta kopija."
+
+#, fuzzy
+#~ msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."
+#~ msgstr "Bilo je tudi besedilo in datoteke, ki niso bili šifrirani in jih ni nihče podpisal. Tu niso prikazani."
+
+#, fuzzy
+#~ msgid "There was also {n} file that wasn't encrypted. It isn't shown here."
+#~ msgid_plural "There were also {n} files that weren't encrypted. They aren't shown here."
+#~ msgstr[0] "Bila je tudi {n} datoteka, ki ni bila šifrirana. Tu ni prikazana."
+#~ msgstr[1] "Bili sta tudi {n} datoteki, ki nista bili šifrirani. Tu nista prikazani."
+#~ msgstr[2] "Bile so tudi {n} datoteke, ki niso bile šifrirane. Tu niso prikazane."
+#~ msgstr[3] "Bilo je tudi {n} datotek, ki niso bile šifrirane. Tu niso prikazane."
 
 #, fuzzy
 #~ msgid "Off: each time a message is opened, its pictures are downloaded again, and their server sees each opening."

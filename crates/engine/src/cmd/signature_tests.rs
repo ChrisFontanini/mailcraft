@@ -93,6 +93,25 @@ fn embedded_html_signature_adds_no_picture_to_plain_text_or_an_edited_copy() {
     }
 }
 
+#[test]
+fn draft_signature_markers_cannot_expose_hidden_content() {
+    for (open, close) in [("<div hidden>", "</div>"), ("<template>", "</template>"), ("<script>", "</script>")] {
+        let mut s = session();
+        run(&mut s, "mail.new", json!({"to": "recipient@example.org", "body": "Visible message"}));
+        run(&mut s, "compose.saveDraft", json!({}));
+        let id = s.compose.as_ref().unwrap().draft.unwrap();
+        run(&mut s, "compose.close", json!({}));
+        s.mailbox.message_mut(id).unwrap().body.html = Some(format!(
+            "<html><body><p>Visible message</p>{open}<!--mailcraft-signature--><p>Hidden signature</p><!--/mailcraft-signature-->{close}</body></html>"
+        ));
+        run(&mut s, "mail.editDraft", json!({"id": id}));
+        assert!(s.compose.as_ref().unwrap().body.plain().contains("Visible message"));
+        assert!(!s.compose.as_ref().unwrap().body.plain().contains("Hidden signature"));
+        run(&mut s, "compose.saveDraft", json!({}));
+        assert!(!s.mailbox.message(id).unwrap().body.html.as_ref().unwrap().contains("Hidden signature"));
+    }
+}
+
 fn account(s: &Session) -> u64 {
     s.mailbox.default_account().unwrap().id
 }

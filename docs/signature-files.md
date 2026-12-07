@@ -17,6 +17,13 @@ colour and bold text, and the image's width and height are preserved. The encode
 towards the HTML file's 64 KB limit. Relative image paths and `file:` URLs are not loaded;
 pictures linked from the web are not fetched for the preview or composer.
 
+Up to 32 supported embedded raster pictures are included; additional or unsupported pictures
+are omitted from both Preview and outgoing HTML. An unchanged signature with embedded pictures keeps its HTML
+and image parts when a draft is reopened, including explicit image width and height. This
+snapshot also survives saving in plain text and switching back to HTML after reopening;
+sending in plain text still omits the pictures. Existing attachment Content-IDs are kept
+separate from those allocated to the signature.
+
 Under a signature that comes from a file, a message shows no **Edit signature as text** link: the file is read again for each message, so edits made to a copy would be lost. Edit the file instead.
 
 Plain-text replies remain plain text. If a signature contains pictures, the editor warns that plain-text output omits them and offers **Switch to HTML**. HTML output includes the pictures as inline attachments. Reopened drafts retain their saved images even when the external signature file changes. An empty text file means no signature, without substituting the saved contents.

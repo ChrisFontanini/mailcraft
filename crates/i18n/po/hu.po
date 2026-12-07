@@ -17100,8 +17100,9 @@ msgstr "Elküldött elemek"
 
 #. interface
 #: crates/ui-egui/src/signatures.rs
-msgid "Sent as written, without anything that runs or tracks. Embedded pictures are included in the message; recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
-msgstr ""
+#, fuzzy
+msgid "Sent as written, without anything that runs or tracks. Up to 32 embedded PNG, JPEG, GIF or WebP pictures are included; additional or unsupported pictures are omitted. Recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
+msgstr "A megadott formában lesz elküldve, futtatható vagy követést végző tartalom nélkül. Legfeljebb 32 beágyazott PNG-, JPEG-, GIF- vagy WebP-képet tartalmaz; a további vagy nem támogatott képek kimaradnak. A címzettek programjai döntik el, hogy betöltik-e a webes képeket. Az aláírás szövegként történő szerkesztésekor helyette egy egyszerűsített másolat lesz elküldve."
 
 #. name
 #: crates/ui-egui/src/forms.rs
@@ -21466,8 +21467,8 @@ msgstr "Nincs mit lecserélni: ennek az ablaknak a módosításai folyamatosan t
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
 #, fuzzy
-msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."
-msgstr "Volt még szöveg és fájl is, amely nem volt titkosítva, és senki nem írta alá. Itt nem jelennek meg."
+msgid "There was also text and files that weren't encrypted, and nobody signed them. The text isn't shown here; the files are listed first, marked not encrypted."
+msgstr "Volt titkosítatlan szöveg és fájl is, amelyet senki sem írt alá. A szöveg itt nem látható; a fájlok elöl szerepelnek, nem titkosítottként jelölve."
 
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
@@ -21478,10 +21479,10 @@ msgstr "Volt még szöveg is, amely nem volt titkosítva, és senki nem írta al
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
 #, fuzzy
-msgid "There was also {n} file that wasn't encrypted. It isn't shown here."
-msgid_plural "There were also {n} files that weren't encrypted. They aren't shown here."
-msgstr[0] "Volt még {n} fájl, amely nem volt titkosítva. Itt nem jelenik meg."
-msgstr[1] "Volt még {n} fájl, amely nem volt titkosítva. Itt nem jelennek meg."
+msgid "There was also {n} file that wasn't encrypted. It is listed first, marked not encrypted."
+msgid_plural "There were also {n} files that weren't encrypted. They are listed first, marked not encrypted."
+msgstr[0] "Volt még {n} titkosítatlan fájl is. Elöl szerepel, nem titkosítottként jelölve."
+msgstr[1] "Volt még {n} titkosítatlan fájl is. Elöl szerepelnek, nem titkosítottként jelölve."
 
 #. interface
 #: crates/ui-egui/src/reading/signature.rs
@@ -27611,6 +27612,12 @@ msgid "the result is for another account"
 msgstr "az eredmény egy másik fiókhoz tartozik"
 
 #. what a command says
+#: crates/engine/src/cmd/zimbra_mail.rs
+#, fuzzy
+msgid "the result names no Zimbra server"
+msgstr "az eredmény nem nevez meg Zimbra-kiszolgálót"
+
+#. what a command says
 #: crates/engine/src/cmd/ews_mail.rs
 #, fuzzy
 msgid "the result would make this account keep more sync state than is taken in"
@@ -31005,6 +31012,16 @@ msgstr "−Sorok"
 #, fuzzy
 #~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
 #~ msgstr "A képek a webcímükről származnak, és a címzettek programjai döntik el, hogy betöltik-e őket. Az Ön által írt üzenet az aláírás egyszerűbb másolatát mutatja; ha ott szerkeszti, akkor azt helyette küldik el."
+
+#, fuzzy
+#~ msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."
+#~ msgstr "Volt még szöveg és fájl is, amely nem volt titkosítva, és senki nem írta alá. Itt nem jelennek meg."
+
+#, fuzzy
+#~ msgid "There was also {n} file that wasn't encrypted. It isn't shown here."
+#~ msgid_plural "There were also {n} files that weren't encrypted. They aren't shown here."
+#~ msgstr[0] "Volt még {n} fájl, amely nem volt titkosítva. Itt nem jelenik meg."
+#~ msgstr[1] "Volt még {n} fájl, amely nem volt titkosítva. Itt nem jelennek meg."
 
 #, fuzzy
 #~ msgid "Off: each time a message is opened, its pictures are downloaded again, and their server sees each opening."

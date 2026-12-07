@@ -16206,8 +16206,9 @@ msgstr "Gesendete Elemente"
 
 #. interface
 #: crates/ui-egui/src/signatures.rs
-msgid "Sent as written, without anything that runs or tracks. Embedded pictures are included in the message; recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
-msgstr ""
+#, fuzzy
+msgid "Sent as written, without anything that runs or tracks. Up to 32 embedded PNG, JPEG, GIF or WebP pictures are included; additional or unsupported pictures are omitted. Recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
+msgstr "Wird wie geschrieben gesendet, ohne ausführbare oder nachverfolgende Inhalte. Bis zu 32 eingebettete PNG-, JPEG-, GIF- oder WebP-Bilder werden eingefügt; weitere oder nicht unterstützte Bilder werden weggelassen. Die Programme der Empfänger entscheiden, ob Bilder aus dem Web geladen werden. Wird die Signatur als Text bearbeitet, wird stattdessen eine vereinfachte Kopie gesendet."
 
 #. name
 #: crates/ui-egui/src/forms.rs
@@ -20338,8 +20339,8 @@ msgstr "Es gibt nichts zu ersetzen: Die Änderungen dieses Fensters werden laufe
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
 #, fuzzy
-msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."
-msgstr "Es gab auch Text und Dateien, die nicht verschlüsselt waren und die niemand signiert hat. Sie werden hier nicht angezeigt."
+msgid "There was also text and files that weren't encrypted, and nobody signed them. The text isn't shown here; the files are listed first, marked not encrypted."
+msgstr "Es gab auch Text und Dateien, die nicht verschlüsselt waren und die niemand signiert hat. Der Text wird hier nicht angezeigt; die Dateien stehen zuerst in der Liste, als nicht verschlüsselt markiert."
 
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
@@ -20350,10 +20351,10 @@ msgstr "Es gab auch Text, der nicht verschlüsselt war und den niemand signiert 
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
 #, fuzzy
-msgid "There was also {n} file that wasn't encrypted. It isn't shown here."
-msgid_plural "There were also {n} files that weren't encrypted. They aren't shown here."
-msgstr[0] "Es gab auch {n} Datei, die nicht verschlüsselt war. Sie wird hier nicht angezeigt."
-msgstr[1] "Es gab auch {n} Dateien, die nicht verschlüsselt waren. Sie werden hier nicht angezeigt."
+msgid "There was also {n} file that wasn't encrypted. It is listed first, marked not encrypted."
+msgid_plural "There were also {n} files that weren't encrypted. They are listed first, marked not encrypted."
+msgstr[0] "Es gab auch {n} Datei, die nicht verschlüsselt war. Sie steht zuerst in der Liste, als nicht verschlüsselt markiert."
+msgstr[1] "Es gab auch {n} Dateien, die nicht verschlüsselt waren. Sie stehen zuerst in der Liste, als nicht verschlüsselt markiert."
 
 #. interface
 #: crates/ui-egui/src/reading/signature.rs
@@ -26207,6 +26208,12 @@ msgid "the result is for another account"
 msgstr "Das Ergebnis gehört zu einem anderen Konto"
 
 #. what a command says
+#: crates/engine/src/cmd/zimbra_mail.rs
+#, fuzzy
+msgid "the result names no Zimbra server"
+msgstr "das Ergebnis nennt keinen Zimbra-Server"
+
+#. what a command says
 #: crates/engine/src/cmd/ews_mail.rs
 #, fuzzy
 msgid "the result would make this account keep more sync state than is taken in"
@@ -29450,6 +29457,16 @@ msgstr "−Zeilen"
 
 #~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
 #~ msgstr "Wird unverändert versendet, ohne ausführbare oder nachverfolgende Elemente. Die Bilder werden über ihre Webadresse bereitgestellt und das Empfänger E-Mail-Programm entscheiden, ob die Bilder geladen werden. Beim Verfassen einer Nachricht wird eine vereinfachte Version dieser Signatur angezeigt. Wenn Sie diese dort bearbeiten, wird stattdessen diese Version versendet."
+
+#, fuzzy
+#~ msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."
+#~ msgstr "Es gab auch Text und Dateien, die nicht verschlüsselt waren und die niemand signiert hat. Sie werden hier nicht angezeigt."
+
+#, fuzzy
+#~ msgid "There was also {n} file that wasn't encrypted. It isn't shown here."
+#~ msgid_plural "There were also {n} files that weren't encrypted. They aren't shown here."
+#~ msgstr[0] "Es gab auch {n} Datei, die nicht verschlüsselt war. Sie wird hier nicht angezeigt."
+#~ msgstr[1] "Es gab auch {n} Dateien, die nicht verschlüsselt waren. Sie werden hier nicht angezeigt."
 
 #, fuzzy
 #~ msgid "Off: each time a message is opened, its pictures are downloaded again, and their server sees each opening."

@@ -277,6 +277,8 @@ pub fn ews_push_request(s: &Session, account: Id) -> Option<EwsMailRequest> {
         return None;
     }
     request.push_only = true;
+    // (It reads nothing: nor the archive's place, #2417.)
+    request.probe_archive = false;
     request.states.clear();
     request.threads.clear();
     request.hierarchy.clear();
@@ -662,7 +664,7 @@ fn take_in(s: &mut Session, result: EwsMailResult) -> CmdResult {
                     errors.extend(lines.iter().filter_map(Value::as_str).map(str::to_owned));
                 }
                 directory_auth = applied.get("authRefused").and_then(Value::as_bool).unwrap_or(false);
-                calendar_taken = applied.get("refused").and_then(Value::as_u64) == Some(0);
+                calendar_taken = applied.get("calendarsTaken").and_then(Value::as_bool) == Some(true);
             }
             Err(e) => errors.push(e.to_string()),
         }

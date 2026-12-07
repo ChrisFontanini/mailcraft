@@ -14190,7 +14190,7 @@ msgstr ""
 
 #. interface
 #: crates/ui-egui/src/signatures.rs
-msgid "Sent as written, without anything that runs or tracks. Embedded pictures are included in the message; recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
+msgid "Sent as written, without anything that runs or tracks. Up to 32 embedded PNG, JPEG, GIF or WebP pictures are included; additional or unsupported pictures are omitted. Recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
 msgstr ""
 
 #. name
@@ -17821,7 +17821,7 @@ msgstr ""
 
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
-msgid "There was also text and files that weren't encrypted, and nobody signed them. They aren't shown here."
+msgid "There was also text and files that weren't encrypted, and nobody signed them. The text isn't shown here; the files are listed first, marked not encrypted."
 msgstr ""
 
 #. interface
@@ -17831,8 +17831,8 @@ msgstr ""
 
 #. interface
 #: crates/ui-egui/src/reading/encrypted.rs
-msgid "There was also {n} file that wasn't encrypted. It isn't shown here."
-msgid_plural "There were also {n} files that weren't encrypted. They aren't shown here."
+msgid "There was also {n} file that wasn't encrypted. It is listed first, marked not encrypted."
+msgid_plural "There were also {n} files that weren't encrypted. They are listed first, marked not encrypted."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -22933,6 +22933,11 @@ msgstr ""
 #. what a command says
 #: crates/engine/src/cmd/zimbra_mail.rs
 msgid "the result is for another account"
+msgstr ""
+
+#. what a command says
+#: crates/engine/src/cmd/zimbra_mail.rs
+msgid "the result names no Zimbra server"
 msgstr ""
 
 #. what a command says

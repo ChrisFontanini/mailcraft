@@ -37,6 +37,9 @@ image dimensions. Embedded Base64 PNG, JPEG, GIF and WebP images appear in the s
 and composer and travel as inline `cid:` parts in HTML drafts and outgoing messages. Pictures on
 the web remain placeholders while composing; relative image paths and `file:` images are not
 loaded. Plain-text messages contain only the signature's text.
+Reopening a draft retains an unchanged signature with embedded pictures, its layout and explicit image dimensions,
+including all 32 supported embedded pictures. A plain-text draft retains the signature for a
+later switch to HTML; a plain-text send omits its image parts.
 
 ## The message list, measured
 

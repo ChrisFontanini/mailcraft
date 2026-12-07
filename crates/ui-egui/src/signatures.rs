@@ -378,7 +378,7 @@ fn html_source(app: &mut MailApp, ui: &mut Ui, t: &Tokens, mut source: String) {
     }
     ui.label(
         egui::RichText::new(tl!(
-            "Sent as written, without anything that runs or tracks. Embedded pictures are included in the message; recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
+            "Sent as written, without anything that runs or tracks. Up to 32 embedded PNG, JPEG, GIF or WebP pictures are included; additional or unsupported pictures are omitted. Recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
         ))
         .font(regular(11.5))
         .color(t.text_dim),
@@ -568,7 +568,12 @@ fn details_form(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
 
 /// An HTML signature as it is sent, with embedded pictures in its own inline parts.
 pub(crate) fn html_message(html: &str) -> mailcraft_model::Message {
-    let (html, attachments) = mailcraft_engine::mime::rich::html_signature_parts(html, &|n| format!("sig-{n}.html@preview.invalid"));
+    html_message_with_parts(html, &[])
+}
+
+pub(crate) fn html_message_with_parts(html: &str, parts: &[mailcraft_model::Attachment]) -> mailcraft_model::Message {
+    let (html, mut attachments) = mailcraft_engine::mime::rich::html_signature_parts(html, &|n| format!("sig-{n}.html@preview.invalid"));
+    attachments.extend_from_slice(parts);
     mailcraft_model::Message { body: mailcraft_model::Body { text: String::new(), html: Some(html) }, attachments, ..Default::default() }
 }
 

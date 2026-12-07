@@ -897,6 +897,10 @@ impl Compose {
         self.quote.as_ref().is_some_and(|q| !q.pictures.is_empty())
             || self.pictures.iter().any(|p| held.contains(&p.id))
             || self.signature.as_ref().is_some_and(|s| s.pictures.iter().any(|p| held.contains(&p.id)))
+            || self.signature_html().is_some_and(|html| {
+                self.signature.as_ref().is_some_and(|s| !s.parts.is_empty())
+                    || !mailcraft_mime_model::rich::html_signature_parts(html, &|n| format!("sig-{n}@draft.invalid")).1.is_empty()
+            })
     }
 
     /// Whether the signature in the message is still the one that went in.
@@ -951,6 +955,10 @@ pub struct InsertedSignature {
     pub name: String,
     pub layout: mailcraft_model::signature::Layout,
     pub pictures: Vec<mailcraft_model::signature::Picture>,
+    /// Inline parts of an unchanged HTML signature restored from a draft. Kept apart from
+    /// editable body pictures so its layout, dimensions and accepted image count survive.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Attachment>,
     /// Its text as it went in.
     pub text: mailcraft_model::RichText,
     /// The owner's own HTML, for an HTML signature: what goes out while the text is unedited.
@@ -2629,8 +2637,18 @@ impl Session {
 
     /// What the message list is built from, but for the content brought into memory or let go of.
     fn list_state(&self) -> String {
+        use std::hash::{Hash, Hasher};
+        // The groups collapsed in the folder in view (#929), by a hash as for the open
+        // conversations ([`Session::shown_key`]): their headings can come to hundreds of KB, and
+        // the key is built several times a frame (#2432).
+        let mut collapsed = std::hash::DefaultHasher::new();
+        let mut folded = 0usize;
+        for group in self.prefs.collapsed_in(self.view.folder) {
+            group.hash(&mut collapsed);
+            folded = folded.saturating_add(1);
+        }
         format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{:?}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}:{:x}|{:?}|{}",
             self.rev,
             self.today().to_days(),
             // `received:"last week"` is other days for another first day of the week, and
@@ -2640,8 +2658,8 @@ impl Session {
             self.words_finished(),
             self.prefs.show_groups,
             self.prefs.older_by_month,
-            // The groups collapsed in the folder in view (#929).
-            self.prefs.collapsed_in(self.view.folder).collect::<Vec<_>>().join("\u{1f}"),
+            folded,
+            collapsed.finish(),
             // (Not saved with the rest of the view, so not in its text.)
             self.view.gmail,
             serde_json::to_string(&self.view).unwrap_or_default()
@@ -4210,8 +4228,10 @@ impl Session {
     /// The groups kept collapsed are kept by the folder's id, and another mailbox file gives those
     /// ids to folders of its own (#929): kept, a heading of the one being left would collapse a
     /// group of a folder it was never meant for. So they go with the mailbox they belong to, and
-    /// this is the one place that decides it, because every way to a new mailbox comes through
-    /// here. Reading the same file back is not another mailbox, which is what Save does after it
+    /// this is the one place that decides it, because every way to another mailbox while running
+    /// comes through here. Start-up doesn't: the groups the settings keep are taken for whatever
+    /// file the window starts with, as nothing there says which file they were kept for (#2432).
+    /// Reading the same file back is not another mailbox, which is what Save does after it
     /// writes; a mailbox with no file of its own is one each time (File › New, a mailbox handed
     /// over as `data`).
     pub fn replace_mailbox(&mut self, mailbox: Mailbox, from: Option<std::path::PathBuf>) {
