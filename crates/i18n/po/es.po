@@ -17111,9 +17111,8 @@ msgstr "Elementos enviados"
 
 #. interface
 #: crates/ui-egui/src/signatures.rs
-#, fuzzy
-msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
-msgstr "Se envía tal como está escrita, sin nada que se ejecute ni rastree. Las imágenes vienen de su dirección web, y los programas de los destinatarios deciden si las cargan. Un mensaje que escriba muestra una copia más simple de esta firma; si la edita allí, se envía esa copia."
+msgid "Sent as written, without anything that runs or tracks. Embedded pictures are included in the message; recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
+msgstr ""
 
 #. name
 #: crates/ui-egui/src/forms.rs
@@ -31002,6 +31001,10 @@ msgstr "−Bin"
 #, fuzzy
 msgid "−Lines"
 msgstr "−Líneas"
+
+#, fuzzy
+#~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
+#~ msgstr "Se envía tal como está escrita, sin nada que se ejecute ni rastree. Las imágenes vienen de su dirección web, y los programas de los destinatarios deciden si las cargan. Un mensaje que escriba muestra una copia más simple de esta firma; si la edita allí, se envía esa copia."
 
 #, fuzzy
 #~ msgid "Off: each time a message is opened, its pictures are downloaded again, and their server sees each opening."

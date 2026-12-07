@@ -17161,9 +17161,8 @@ msgstr "Odeslaná pošta"
 
 #. interface
 #: crates/ui-egui/src/signatures.rs
-#, fuzzy
-msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
-msgstr "Odesílá se tak, jak je napsán, bez čehokoli, co se spouští nebo sleduje. Obrázky se načítají ze své webové adresy a programy příjemců rozhodnou, zda je načtou. Zpráva, kterou píšete, ukazuje zjednodušenou kopii tohoto podpisu; pokud ji tam upravíte, odešle se místo něj tato kopie."
+msgid "Sent as written, without anything that runs or tracks. Embedded pictures are included in the message; recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
+msgstr ""
 
 #. name
 #: crates/ui-egui/src/forms.rs
@@ -31243,6 +31242,10 @@ msgstr "−Binární"
 #, fuzzy
 msgid "−Lines"
 msgstr "−Řádky"
+
+#, fuzzy
+#~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
+#~ msgstr "Odesílá se tak, jak je napsán, bez čehokoli, co se spouští nebo sleduje. Obrázky se načítají ze své webové adresy a programy příjemců rozhodnou, zda je načtou. Zpráva, kterou píšete, ukazuje zjednodušenou kopii tohoto podpisu; pokud ji tam upravíte, odešle se místo něj tato kopie."
 
 #, fuzzy
 #~ msgid "Off: each time a message is opened, its pictures are downloaded again, and their server sees each opening."

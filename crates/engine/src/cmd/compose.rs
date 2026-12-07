@@ -1962,6 +1962,7 @@ fn build_as(s: &Session, c: &Compose, strict: bool, message_id: Option<&str>) ->
             s.rev().wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ c.body.text().len() as u64 ^ (c.subject.len() as u64) << 32,
         ),
     };
+    let (body, attachments) = body_and_attachments(c, &message_id);
     Ok(Message {
         account: account.id,
         in_reply_to: c.in_reply_to.clone(),
@@ -1974,8 +1975,8 @@ fn build_as(s: &Session, c: &Compose, strict: bool, message_id: Option<&str>) ->
         subject: c.subject.trim().to_string(),
         date: now,
         received: now,
-        body: body_of(c, &message_id),
-        attachments: attachments_of(c, &message_id),
+        body,
+        attachments,
         read: true,
         importance: c.importance,
         read_receipt: c.read_receipt,
@@ -1997,9 +1998,24 @@ fn build_as(s: &Session, c: &Compose, strict: bool, message_id: Option<&str>) ->
     })
 }
 
+/// Prepare the body and its parts together so embedded HTML-signature pictures are decoded once
+/// and use the same Content-IDs in both the body and its attachments.
+fn body_and_attachments(c: &Compose, message_id: &str) -> (Body, Vec<Attachment>) {
+    let signature = c.signature_html().filter(|_| c.format == BodyFormat::Html && sent_signature(c).is_some()).map(|html| {
+        let local = message_id.split('@').next().unwrap_or("");
+        mailcraft_mime_model::rich::html_signature_parts(html, &|n| format!("sig-{n}.html.{local}@mailcraft.invalid"))
+    });
+    let body = body_of(c, message_id, signature.as_ref().map(|(html, _)| html.as_str()));
+    let mut attachments = attachments_of(c, message_id);
+    if let Some((_, pictures)) = signature {
+        attachments.extend(pictures);
+    }
+    (body, attachments)
+}
+
 /// What is sent of the owner's text: HTML with a plain-text part, or plain text only.
 /// The original quoted below follows it, in both forms.
-fn body_of(c: &Compose, message_id: &str) -> Body {
+fn body_of(c: &Compose, message_id: &str, signature_html: Option<&str>) -> Body {
     let text = c.body.text();
     let quote_text = c.quote.as_ref().map_or("", |q| q.text.as_str());
     let quote_html = c.quote.as_ref().map(|q| q.html.as_str());
@@ -2025,10 +2041,9 @@ fn body_of(c: &Compose, message_id: &str) -> Body {
         BodyFormat::Html => {
             let cid = |p: &Picture| signature_cid(p, message_id);
             // An HTML signature goes out as the owner wrote it, cleaned, unless they edited it here.
-            let own = c.signature_html();
             let html = [
                 before.as_ref().map(|t| to_html_with(t, &img)),
-                Some(own.map_or_else(|| mailcraft_mime_model::rich::signature_html(&sig, &cid), mailcraft_html::quotable)),
+                Some(signature_html.map_or_else(|| mailcraft_mime_model::rich::signature_html(&sig, &cid), str::to_string)),
                 after.as_ref().map(|t| to_html_with(t, &img)),
             ];
             Body { text: plain, html: Some(mailcraft_mime_model::rich::document(&html.into_iter().flatten().collect::<String>(), quote_html)) }
@@ -2312,8 +2327,7 @@ fn save_draft(s: &mut Session, _: &Value) -> CmdResult {
     // with the original Compose, so draft-only pictures never leak into a plain-text send.
     if c.format == BodyFormat::Plain && c.has_pictures() {
         let html = Compose { format: BodyFormat::Html, ..c.clone() };
-        m.body = body_of(&html, &m.message_id);
-        m.attachments = attachments_of(&html, &m.message_id);
+        (m.body, m.attachments) = body_and_attachments(&html, &m.message_id);
         m.draft_plain = true;
     }
     // A reply or forward kept as a draft still knows its original, to be marked once it is sent.

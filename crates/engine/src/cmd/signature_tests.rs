@@ -22,6 +22,77 @@ fn png() -> String {
     mailcraft_charset::base64::STANDARD.encode(b"\x89PNG\r\n\x1a\nIHDR....")
 }
 
+#[test]
+fn embedded_html_signature_keeps_its_style_and_picture_in_drafts_and_sent_mail() {
+    let mut s = session();
+    let html = format!(
+        "<p style=\"line-height:1.2;margin-top:0pt\"><span style=\"font-family:Verdana;color:#35559A;font-size:11.333333px;font-weight:700\">Avery Quinn</span></p>\
+         <p><img src=\"data:image/png;base64,{}\" width=\"179\" height=\"38\"></p>\
+         <p><a href=\"https://lumen.example\">Lumen Studio</a></p>",
+        png()
+    );
+    run(&mut s, "signature.html", json!({"name": "Standard", "html": html}));
+    run(&mut s, "mail.new", json!({"to": "maya@lumen.example", "body": "Hello"}));
+    run(&mut s, "compose.formatHtml", json!({}));
+    run(&mut s, "compose.saveDraft", json!({}));
+    let draft = s.compose.as_ref().unwrap().draft.unwrap();
+    let m = s.mailbox.message(draft).unwrap();
+    let draft_html = m.body.html.as_ref().unwrap();
+    for kept in [
+        "font-family:Verdana",
+        "color:#35559A",
+        "font-size:11.333333px",
+        "font-weight:700",
+        "line-height:1.2",
+        "https://lumen.example",
+        "width=\"179\"",
+        "height=\"38\"",
+    ] {
+        assert!(draft_html.contains(kept), "{kept} missing from {draft_html}");
+    }
+    assert!(!draft_html.contains("data:"));
+    assert_eq!(m.attachments.len(), 1);
+    let picture = &m.attachments[0];
+    assert!(picture.inline && picture.mime == "image/png");
+    assert_eq!(picture.data.as_slice(), b"\x89PNG\r\n\x1a\nIHDR....");
+    assert!(draft_html.contains(&format!("src=\"cid:{}\"", picture.content_id)));
+    let draft_cid = picture.content_id.clone();
+    let id = run(&mut s, "compose.send", json!({}))["id"].as_u64().unwrap();
+    let m = s.mailbox.message(id).unwrap();
+    assert_eq!(m.attachments.len(), 1);
+    assert!(m.body.html.as_ref().unwrap().contains(&format!("src=\"cid:{}\"", m.attachments[0].content_id)));
+    assert_ne!(m.attachments[0].content_id, draft_cid);
+    assert!(m.body.text.contains("Avery Quinn"));
+    let wire = mailcraft_mime_model::write(m, &mailcraft_mime_model::WriteOptions::default());
+    assert!(String::from_utf8_lossy(&wire).contains("Content-Type: multipart/related;"));
+    let received = mailcraft_mime::parse(&wire);
+    assert_eq!(received.attachments.len(), 1);
+    assert_eq!(received.attachments[0].data, m.attachments[0].data);
+    assert!(received.attachments[0].inline);
+    assert!(received.body.html.as_ref().unwrap().contains(&format!("src=\"cid:{}\"", received.attachments[0].content_id)));
+}
+
+#[test]
+fn embedded_html_signature_adds_no_picture_to_plain_text_or_an_edited_copy() {
+    for plain in [true, false] {
+        let mut s = session();
+        run(
+            &mut s,
+            "signature.html",
+            json!({"name": "Standard", "html": format!("<p>Avery Quinn</p><img src=\"data:image/png;base64,{}\">", png())}),
+        );
+        run(&mut s, "mail.new", json!({"to": "maya@lumen.example", "body": "Hello"}));
+        run(&mut s, if plain { "compose.formatPlain" } else { "compose.formatHtml" }, json!({}));
+        if !plain {
+            run(&mut s, "compose.signatureAsText", json!({"value": true}));
+        }
+        let id = run(&mut s, "compose.send", json!({}))["id"].as_u64().unwrap();
+        let m = s.mailbox.message(id).unwrap();
+        assert!(m.attachments.is_empty());
+        assert!(m.body.text.contains("Avery Quinn"));
+    }
+}
+
 fn account(s: &Session) -> u64 {
     s.mailbox.default_account().unwrap().id
 }

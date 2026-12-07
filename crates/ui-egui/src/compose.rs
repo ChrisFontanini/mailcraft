@@ -714,7 +714,7 @@ fn signature(app: &mut MailApp, ui: &mut Ui) {
         Some((_, m)) => m.clone(),
         None => {
             // As it is sent: cleaned.
-            let m = std::sync::Arc::new(crate::signatures::message_of(mailcraft_engine::html::quotable(&html), &[], |_| String::new()));
+            let m = std::sync::Arc::new(crate::signatures::html_message(&html));
             let mut known = known;
             if known.len() >= KEPT.max(app.windows.len().saturating_add(2)) {
                 known.remove(0);

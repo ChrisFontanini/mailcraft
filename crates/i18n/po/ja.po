@@ -17099,9 +17099,8 @@ msgstr "送信済みアイテム"
 
 #. interface
 #: crates/ui-egui/src/signatures.rs
-#, fuzzy
-msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
-msgstr "書いたとおりに送信され、実行されるものや追跡するものは含まれません。画像は Web アドレスから読み込まれ、読み込むかどうかは受信者のプログラムが決めます。メッセージの作成画面では、この署名の簡易版が表示されます。そこで編集すると、その版が代わりに送信されます。"
+msgid "Sent as written, without anything that runs or tracks. Embedded pictures are included in the message; recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
+msgstr ""
 
 #. name
 #: crates/ui-egui/src/forms.rs
@@ -30835,6 +30834,10 @@ msgstr "−バイナリ"
 #, fuzzy
 msgid "−Lines"
 msgstr "−行"
+
+#, fuzzy
+#~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
+#~ msgstr "書いたとおりに送信され、実行されるものや追跡するものは含まれません。画像は Web アドレスから読み込まれ、読み込むかどうかは受信者のプログラムが決めます。メッセージの作成画面では、この署名の簡易版が表示されます。そこで編集すると、その版が代わりに送信されます。"
 
 #, fuzzy
 #~ msgid "Off: each time a message is opened, its pictures are downloaded again, and their server sees each opening."

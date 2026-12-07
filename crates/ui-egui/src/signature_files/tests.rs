@@ -141,6 +141,47 @@ fn empty_file_means_no_signature_instead_of_an_empty_snapshot_or_fallback() {
 }
 
 #[test]
+fn embedded_image_in_an_html_file_keeps_its_styles_and_survives_draft_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut image = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(16, 8, image::Rgba([53, 85, 154, 255])).write_to(&mut image, image::ImageFormat::Png).unwrap();
+    let bytes = image.into_inner();
+    let source = format!(
+        "<p style=\"line-height:1.2\"><span style=\"font-family:Verdana;color:#35559A;font-weight:700\">Avery Quinn</span></p>\
+         <img src=\"data:image/png;base64,{}\" width=\"179\" height=\"38\">",
+        base64_lite::encode(&bytes)
+    );
+    let path = write(&dir, "signature.html", source.as_bytes());
+    let (mut app, account) = app();
+    configure(&mut app, account, &path, true);
+    compose_text(&mut app, account);
+    app.execute("compose.formatHtml", json!({})).unwrap();
+    let preview = crate::signatures::html_message(app.session.compose.as_ref().unwrap().signature_html().unwrap());
+    assert_eq!(preview.attachments.len(), 1);
+    let part = &preview.attachments[0];
+    assert_eq!(part.data.as_slice(), bytes);
+    assert!(crate::reading::images::decode(&part.data, 600, 600).is_some());
+    assert!(preview.body.html.as_ref().unwrap().contains(&format!("src=\"cid:{}\"", part.content_id)));
+    app.execute("compose.saveDraft", json!({})).unwrap();
+    let draft = app.session.compose.as_ref().unwrap().draft.unwrap();
+    let message = app.session.mailbox.message(draft).unwrap();
+    let html = message.body.html.as_ref().unwrap();
+    assert!(html.contains("color:#35559A") && html.contains("font-family:Verdana") && html.contains("font-weight:700"));
+    assert_eq!(message.attachments.len(), 1);
+    assert_eq!(message.attachments[0].data.as_slice(), bytes);
+    app.execute("compose.close", json!({})).unwrap();
+    // The draft owns the image now, independently of any subsequent file edit.
+    std::fs::write(&path, "<p>A different signature</p>").unwrap();
+    app.execute("mail.editDraft", json!({"id": draft})).unwrap();
+    assert_eq!(app.session.compose.as_ref().unwrap().pictures.len(), 1);
+    app.execute("compose.saveDraft", json!({})).unwrap();
+    let message = app.session.mailbox.message(draft).unwrap();
+    assert_eq!(message.attachments.len(), 1);
+    assert_eq!(message.attachments[0].data.as_slice(), bytes);
+    assert!(message.body.html.as_ref().unwrap().contains(&format!("src=\"cid:{}\"", message.attachments[0].content_id)));
+}
+
+#[test]
 fn reopened_signature_and_body_images_keep_distinct_ids_and_survive_another_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("signature.png");
