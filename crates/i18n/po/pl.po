@@ -26019,8 +26019,8 @@ msgstr "ma dwa wyjątki jednego rodzaju, które szukają różnych rzeczy, a ser
 #. interface
 #: crates/ui-egui/src/reading/images.rs
 #, fuzzy
-msgid "it is a drawing of a kind that isn't shown (SVG)"
-msgstr "to rysunek rodzaju, który nie jest wyświetlany (SVG)"
+msgid "it is a drawing (SVG) that is damaged or can't be shown"
+msgstr "to rysunek (SVG), który jest uszkodzony lub nie może zostać wyświetlony"
 
 #. interface
 #: crates/ui-egui/src/reading/images.rs
@@ -31454,6 +31454,10 @@ msgstr "−Wiersze"
 #, fuzzy
 #~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
 #~ msgstr "Wysyłany tak, jak napisano, bez niczego, co się uruchamia lub śledzi. Obrazy pochodzą z ich adresu internetowego, a programy odbiorców decydują, czy je wczytać. Pisana wiadomość pokazuje prostszą kopię tego podpisu; jeśli edytujesz ją tam, wysłana zostanie ta kopia."
+
+#, fuzzy
+#~ msgid "it is a drawing of a kind that isn't shown (SVG)"
+#~ msgstr "to rysunek rodzaju, który nie jest wyświetlany (SVG)"
 
 #, fuzzy
 #~ msgid "Couldn't reach Microsoft to open the calendar of {address}. Try again in a moment."

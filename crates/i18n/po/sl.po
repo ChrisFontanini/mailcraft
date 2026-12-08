@@ -26077,8 +26077,8 @@ msgstr "ima dve izjemi iste vrste, ki iščeta različne stvari, strežnik pa vz
 #. interface
 #: crates/ui-egui/src/reading/images.rs
 #, fuzzy
-msgid "it is a drawing of a kind that isn't shown (SVG)"
-msgstr "je risba vrste, ki se ne prikaže (SVG)"
+msgid "it is a drawing (SVG) that is damaged or can't be shown"
+msgstr "gre za risbo (SVG), ki je poškodovana ali je ni mogoče prikazati"
 
 #. interface
 #: crates/ui-egui/src/reading/images.rs
@@ -31657,6 +31657,10 @@ msgstr "−Vrstice"
 #, fuzzy
 #~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
 #~ msgstr "Pošlje se, kot je napisano, brez vsega, kar se zažene ali sledi. Slike pridejo s svojega spletnega naslova, programi prejemnikov pa odločijo, ali jih naložijo. Sporočilo, ki ga pišete, pokaže preprostejšo kopijo tega podpisa; če jo tam uredite, se namesto tega pošlje ta kopija."
+
+#, fuzzy
+#~ msgid "it is a drawing of a kind that isn't shown (SVG)"
+#~ msgstr "je risba vrste, ki se ne prikaže (SVG)"
 
 #, fuzzy
 #~ msgid "Couldn't reach Microsoft to open the calendar of {address}. Try again in a moment."

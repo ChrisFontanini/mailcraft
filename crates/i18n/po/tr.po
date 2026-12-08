@@ -25961,8 +25961,8 @@ msgstr "farklı şeyler arayan aynı türden iki istisnası var ve sunucu yalnı
 #. interface
 #: crates/ui-egui/src/reading/images.rs
 #, fuzzy
-msgid "it is a drawing of a kind that isn't shown (SVG)"
-msgstr "gösterilmeyen türde bir çizimdir (SVG)"
+msgid "it is a drawing (SVG) that is damaged or can't be shown"
+msgstr "hasarlı ya da gösterilemeyen bir çizim (SVG)"
 
 #. interface
 #: crates/ui-egui/src/reading/images.rs
@@ -31250,6 +31250,10 @@ msgstr "−Satır"
 #, fuzzy
 #~ msgid "Sent as written, without anything that runs or tracks. Pictures come from their web address, and recipients' programs decide whether to load them. A message you write shows a simpler copy of this signature; if you edit it there, that copy is sent instead."
 #~ msgstr "Yazıldığı gibi, çalışan veya izleme yapan hiçbir öğe olmadan gönderilir. Resimler web adreslerinden alınır ve bunların yüklenip yüklenmeyeceğine alıcıların programları karar verir. Yazdığınız bir iletide bu imzanın daha sade bir kopyası görünür; imzayı orada düzenlerseniz bunun yerine o kopya gönderilir."
+
+#, fuzzy
+#~ msgid "it is a drawing of a kind that isn't shown (SVG)"
+#~ msgstr "gösterilmeyen türde bir çizimdir (SVG)"
 
 #, fuzzy
 #~ msgid "Couldn't reach Microsoft to open the calendar of {address}. Try again in a moment."
