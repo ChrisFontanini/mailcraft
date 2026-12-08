@@ -889,6 +889,24 @@ pub(crate) enum Saving {
     Unasked,
 }
 
+/// Whether an HTML signature carries embedded pictures. Asked on every redraw of a plain-text
+/// draft, so the answer for the last signature is kept rather than decoding it each time.
+// lean: one entry; a cache per window if several drafts with different signatures thrash it.
+fn html_signature_has_pictures(html: &str) -> bool {
+    static LAST: std::sync::Mutex<Option<(String, bool)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().ok();
+    if let Some((of, answer)) = last.as_ref().and_then(|l| l.as_ref())
+        && of == html
+    {
+        return *answer;
+    }
+    let answer = !mailcraft_mime_model::rich::html_signature_parts(html, &|n| format!("sig-{n}@draft.invalid")).1.is_empty();
+    if let Some(last) = last.as_mut() {
+        **last = Some((html.to_string(), answer));
+    }
+    answer
+}
+
 impl Compose {
     /// Pictures still referenced by the text, including signature and quoted pictures; deleted pictures
     /// retained only for Undo do not count.
@@ -897,10 +915,9 @@ impl Compose {
         self.quote.as_ref().is_some_and(|q| !q.pictures.is_empty())
             || self.pictures.iter().any(|p| held.contains(&p.id))
             || self.signature.as_ref().is_some_and(|s| s.pictures.iter().any(|p| held.contains(&p.id)))
-            || self.signature_html().is_some_and(|html| {
-                self.signature.as_ref().is_some_and(|s| !s.parts.is_empty())
-                    || !mailcraft_mime_model::rich::html_signature_parts(html, &|n| format!("sig-{n}@draft.invalid")).1.is_empty()
-            })
+            || self
+                .signature_html()
+                .is_some_and(|html| self.signature.as_ref().is_some_and(|s| !s.parts.is_empty()) || html_signature_has_pictures(html))
     }
 
     /// Whether the signature in the message is still the one that went in.

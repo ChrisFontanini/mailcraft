@@ -12,8 +12,8 @@ Supported files are UTF-8 text (`.txt`, `.text`), HTML (`.html`, `.htm`), and PN
 
 An HTML file can embed PNG, JPEG, GIF or WebP images with `src="data:image/…;base64,…"`.
 These images appear in Preview and while composing an HTML message and are included as inline
-`cid:` parts in HTML drafts and outgoing mail. Supported HTML styles, such as font family,
-colour and bold text, and the image's width and height are preserved. The encoded image counts
+`cid:` parts in HTML drafts and outgoing mail. Supported inline styles (`style="…"`), such as font family,
+colour and bold text, and the image's width and height are kept; a `<style>` block is still dropped (#1652). The encoded image counts
 towards the HTML file's 64 KB limit. Relative image paths and `file:` URLs are not loaded;
 pictures linked from the web are not fetched for the preview or composer.
 

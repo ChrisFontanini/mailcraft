@@ -112,6 +112,48 @@ fn draft_signature_markers_cannot_expose_hidden_content() {
     }
 }
 
+#[test]
+fn reopened_draft_signature_parts_over_the_caps_fall_back_without_a_big_part() {
+    let small = b"\x89PNG\r\n\x1a\nIHDR....".to_vec();
+    let mut big = small.clone();
+    big.resize(mailcraft_html::MAX_DATA_PICTURE_BYTES.saturating_add(1), 0);
+    let too_many = mailcraft_html::MAX_DATA_PICTURES.saturating_add(1);
+    // (parts, whether they are restored as the signature's own): two small ones are, as a control.
+    for (parts, restored) in [(vec![small.clone(); 2], true), (vec![small; too_many], false), (vec![big], false)] {
+        let mut s = session();
+        run(&mut s, "mail.new", json!({"to": "recipient@example.org", "body": "Visible message"}));
+        run(&mut s, "compose.formatHtml", json!({}));
+        run(&mut s, "compose.saveDraft", json!({}));
+        let id = s.compose.as_ref().unwrap().draft.unwrap();
+        run(&mut s, "compose.close", json!({}));
+        let m = s.mailbox.message_mut(id).unwrap();
+        let mut imgs = String::new();
+        let count = parts.len();
+        for (n, data) in parts.into_iter().enumerate() {
+            let cid = format!("sig-{}@draft.example", n + 1);
+            imgs.push_str(&format!("<img src=\"cid:{cid}\">"));
+            m.attachments.push(mailcraft_model::Attachment {
+                content_id: cid,
+                inline: true,
+                ..mailcraft_model::Attachment::new(format!("signature-{n}.png"), "image/png", data)
+            });
+        }
+        m.body.html = Some(format!(
+            "<html><body><p>Visible message</p><!--mailcraft-signature--><p>Avery Quinn</p>{imgs}<!--/mailcraft-signature--></body></html>"
+        ));
+        run(&mut s, "mail.editDraft", json!({"id": id}));
+        let c = s.compose.as_ref().unwrap();
+        let kept = c.signature.as_ref().map_or(0, |sig| sig.parts.len());
+        assert_eq!(kept, if restored { count } else { 0 });
+        assert!(c.signature.iter().flat_map(|sig| &sig.parts).all(|p| p.data.len() <= mailcraft_html::MAX_DATA_PICTURE_BYTES));
+        assert!(c.pictures.iter().all(|p| p.data.len() <= mailcraft_model::pictures::MAX_PICTURE_BYTES));
+        // Refused as the signature's own, they stay the draft's files: nothing is lost.
+        assert_eq!(c.attachments.len(), if restored { 0 } else { count });
+        assert!(c.body.plain().contains("Visible message"));
+        run(&mut s, "compose.saveDraft", json!({}));
+    }
+}
+
 fn account(s: &Session) -> u64 {
     s.mailbox.default_account().unwrap().id
 }
