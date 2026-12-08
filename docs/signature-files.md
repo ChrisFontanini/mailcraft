@@ -23,6 +23,8 @@ and image parts when a draft is reopened, including explicit image width and hei
 snapshot also survives saving in plain text and switching back to HTML after reopening;
 sending in plain text still omits the pictures. Existing attachment Content-IDs are kept
 separate from those allocated to the signature.
+For a signature containing only pictures, their descriptions (`alt`) remain its plain-text
+stand-in when a draft is reopened and saved again or sent in plain text.
 
 Under a signature that comes from a file, a message shows no **Edit signature as text** link: the file is read again for each message, so edits made to a copy would be lost. Edit the file instead.
 

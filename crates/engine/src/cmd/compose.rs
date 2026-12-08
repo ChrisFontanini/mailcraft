@@ -71,6 +71,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure()
             .params(r#"{"id": number} — a contact, attached as a vCard (.vcf) file"#)
             .when_writing(needs_compose),
+        CommandSpec::new("compose.removeForwardHeaders", "Remove Forwarded Headers", "Message", remove_forward_headers)
+            .pure()
+            .when_writing(has_forward_headers),
         CommandSpec::new("compose.removeAttachment", "Remove Attachment", "Message › Include", remove_attachment).pure().params(r#"{"index": number}"#).when_writing(needs_compose),
         CommandSpec::new("compose.signature", "Signature", "Message › Include", signature).pure().params(r#"{"name"?: string} (default: the account's signature)"#).when_writing(needs_compose),
         CommandSpec::new("compose.signatureAsText", "Edit Signature as Text", "Message › Include", signature_as_text)
@@ -92,6 +95,10 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("compose.readReceipt", "Request a Read Receipt", "Options › Tracking", read_receipt)
             .pure()
             .params(r#"{"value"?: bool} (default: the other way round) — whether the message being written asks for a read receipt: `Disposition-Notification-To` naming its sender, or Exchange's flag for one. Kept with its draft. MailCraft only ever asks for receipts: it never answers a request in mail that comes in"#)
+            .when_writing(needs_compose),
+        CommandSpec::new("compose.deliveryReceipt", "Request a Delivery Receipt", "Options › Tracking", delivery_receipt)
+            .pure()
+            .params(r#"{"value"?: bool} (default: the other way round) — whether the message being written asks for a delivery receipt. Kept with its draft, off until asked. A Microsoft account sets `isDeliveryReceiptRequested`; an Exchange server account sets `IsDeliveryReceiptRequested`; an IMAP account asks with SMTP delivery status notifications (RFC 3461) when the server offers them, and otherwise the message is sent and the owner is told. A JMAP account does not ask yet, and the owner is told when the message is sent. MailCraft only ever asks: it never answers a receipt that comes in"#)
             .when_writing(needs_compose),
         CommandSpec::new("compose.followUp", "Follow Up", "Message › Tags", super::followup::compose_follow_up)
             .pure()
@@ -462,7 +469,8 @@ fn quoted(s: &Session, m: &Message) -> String {
 fn quote_text(marker: &str, quoted_html: &str) -> String {
     let text = mailcraft_html::quote_to_text(quoted_html);
     // (The rule above the header lines is for the eye.)
-    let text = text.trim_start_matches('-').trim();
+    let text = if after_generated_headers(quoted_html).is_some() { text.trim_start_matches('-') } else { &text };
+    let text = text.trim();
     format!("\n\n{marker}\n{text}\n")
 }
 
@@ -475,6 +483,44 @@ pub(crate) const QUOTE_MARK: &str = "<div id=\"mailcraft-quote\">";
 const SIGNATURE_START: &str = "<!--mailcraft-signature-->";
 const SIGNATURE_END: &str = "<!--/mailcraft-signature-->";
 
+// The header values are escaped before they are written, so only MailCraft's
+// generated block can contain the closing delimiter before the original begins.
+const QUOTE_HEADER: &str = "<hr style=\"border:none;border-top:solid #E1E1E1 1.0pt\"><div>";
+const QUOTE_HEADER_END: &str = "</div><br>\r\n";
+// Put where the header lines were once they are removed: a sibling (it adds no nesting to the
+// original) that keeps matching markup at the start of the original from passing for them.
+const NO_HEADERS: &str = "<div id=\"mailcraft-no-headers\"></div>";
+
+fn forward_without_headers(q: &Quote) -> Option<&str> {
+    if !q.forward {
+        return None;
+    }
+    after_generated_headers(&q.html)
+}
+
+fn after_generated_headers(html: &str) -> Option<&str> {
+    let header = html.strip_prefix(QUOTE_MARK)?.strip_prefix(QUOTE_HEADER)?;
+    // (A draft that came back through IMAP or an import has its HTML's line ends made LF.)
+    let (_, original) = header.split_once(QUOTE_HEADER_END.trim_end())?;
+    original.strip_prefix("\r\n").or_else(|| original.strip_prefix('\n'))
+}
+
+fn has_forward_headers(s: &Session) -> Option<&'static str> {
+    s.compose.as_ref().and_then(|c| c.quote.as_ref()).and_then(forward_without_headers).is_none().then_some("No forwarded headers")
+}
+
+fn remove_forward_headers(s: &mut Session, _: &Value) -> CmdResult {
+    let marker = s.interface_language.t(ORIGINAL);
+    let c = compose_mut(s)?;
+    let Some(q) = &mut c.quote else { return Ok(json!({"removed": false})) };
+    let Some(rest) = forward_without_headers(q) else { return Ok(json!({"removed": false})) };
+    // The original stays at the depth it had, after a sentinel in the header lines' place.
+    q.html = format!("{QUOTE_MARK}{NO_HEADERS}{rest}");
+    q.text = quote_text(marker, &q.html);
+    c.dirty = true;
+    Ok(json!({"removed": true}))
+}
+
 /// The original under a reply or forward, in HTML: Outlook's header lines (written here, every
 /// value escaped) and the original's look, without anything in it that runs, embeds or tracks
 /// (`mailcraft_html::quotable`): it goes to other people, whose programs might run what ours never
@@ -484,7 +530,7 @@ fn quoted_html(s: &Session, m: &Message, html: &str, envs: &[mailcraft_html::Env
     let e = mailcraft_html::escape;
     let [from, sent, to, cc, subject] = header_names(s).map(e);
     let mut out = String::from(QUOTE_MARK);
-    out.push_str("<hr style=\"border:none;border-top:solid #E1E1E1 1.0pt\"><div>");
+    out.push_str(QUOTE_HEADER);
     out.push_str(&format!("<b>{from}</b> {}<br>", e(&m.from.full())));
     out.push_str(&format!("<b>{sent}</b> {}<br>", e(&sent_on(s, m))));
     if !m.to.is_empty() {
@@ -493,7 +539,7 @@ fn quoted_html(s: &Session, m: &Message, html: &str, envs: &[mailcraft_html::Env
     if !m.cc.is_empty() {
         out.push_str(&format!("<b>{cc}</b> {}<br>", e(&quoted_list(&m.cc))));
     }
-    out.push_str(&format!("<b>{subject}</b> {}</div><br>\r\n", e(&m.subject)));
+    out.push_str(&format!("<b>{subject}</b> {}{QUOTE_HEADER_END}", e(&m.subject)));
     let mut written = Written::of(m);
     out.push_str(&mailcraft_html::quotable_with_pictures(html, &mut |mime, picture| written.add(mime, picture), envs));
     out.push_str("\r\n</div>");
@@ -1236,6 +1282,23 @@ fn read_receipt(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"readReceipt": on}))
 }
 
+/// Request a Delivery Receipt: on or off for the message being written, or the other way round.
+fn delivery_receipt(s: &mut Session, v: &Value) -> CmdResult {
+    p::only(v, &["value"])?;
+    let wanted = match v.get("value") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(bad("`value` is true or false")),
+    };
+    let c = compose_mut(s)?;
+    let on = wanted.unwrap_or(!c.delivery_receipt);
+    if c.delivery_receipt != on {
+        c.delivery_receipt = on;
+        c.dirty = true;
+    }
+    Ok(json!({"deliveryReceipt": on}))
+}
+
 /// Whether a draft or a sent message asked for a read receipt: as kept here, or as its header
 /// says (a draft that came down from an IMAP server's Drafts). Only for the owner's own message
 /// opened to write again; a request in mail that comes in is never read, nor answered.
@@ -1255,11 +1318,11 @@ fn restored_signature<'h>(m: &Message, html: &'h str) -> Option<(&'h str, Insert
     {
         return None;
     }
-    let cleaned = mailcraft_html::quotable(source);
+    let cleaned = mailcraft_html::signature_html(source, None);
     // A forged marker in hidden content, a comment or an unclosed element must not make
     // that content visible by removing its surrounding context. Only split when cleaning
     // the whole message and cleaning the three sections produce the same presentation.
-    let split = format!("{}{}{}", mailcraft_html::quotable(before), cleaned, mailcraft_html::quotable(after));
+    let split = format!("{}{}{}", mailcraft_html::quotable(before), mailcraft_html::quotable(source), mailcraft_html::quotable(after));
     if mailcraft_html::quotable(html) != split {
         return None;
     }
@@ -1277,6 +1340,8 @@ fn restored_signature<'h>(m: &Message, html: &'h str) -> Option<(&'h str, Insert
         parts.push(Attachment { inline: true, ..part.clone() });
     }
     let text = mailcraft_mime_model::rich::from_html(&cleaned);
+    // Match signature.html's stand-in for a logo alone, including its alt text.
+    let text = if text.to_plain().trim().is_empty() { RichText::from_plain(mailcraft_html::to_text(&cleaned).trim()) } else { text };
     Some((before, InsertedSignature { text, html: Some(cleaned), parts, ..Default::default() }, after))
 }
 
@@ -1407,6 +1472,8 @@ fn reopened(s: &Session, m: &Message) -> Compose {
         // A reminder kept with a draft is "if nobody replies" for the days it was given as, or the time.
         follow_up: m.follow_up.filter(|f| f.if_no_reply).map(|f| if f.days > 0 { FollowUpPlan::Days(f.days) } else { FollowUpPlan::At(f.at) }),
         read_receipt: asked_receipt(m),
+        // A delivery receipt is not a header: only what was kept with the message here.
+        delivery_receipt: m.delivery_receipt,
         sign: m.sign,
         encrypt: m.encrypt,
         send_at: m.send_at,
@@ -2045,6 +2112,7 @@ fn build_as(s: &Session, c: &Compose, strict: bool, message_id: Option<&str>) ->
         read: true,
         importance: c.importance,
         read_receipt: c.read_receipt,
+        delivery_receipt: c.delivery_receipt,
         sign: c.sign,
         encrypt: c.encrypt,
         follow_up: c.follow_up.map(|plan| {
@@ -2894,14 +2962,6 @@ fn seed_account(people: &mut HashMap<String, Candidate>, facts: &HashMap<String,
     offer_name(person, name, NameFrom::Account, false, 0);
 }
 
-/// Whether this name and address fit and, when they do not, the latest message they were on. That
-/// date is given to the address once every message is read, so it reaches a candidate that another
-/// name matched, before or after.
-struct Pair {
-    fits: bool,
-    last: Option<i64>,
-}
-
 fn read_messages(
     s: &Session,
     typed: &Typed,
@@ -2911,27 +2971,46 @@ fn read_messages(
 ) {
     let (junk, drafts, outgoing) = folder_sets(s);
     let now = s.now();
-    let mut matched: HashMap<(&str, &str), Pair> = HashMap::new();
-    for m in s.mailbox.messages.values() {
-        if m.draft || junk.contains(&m.folder) || drafts.contains(&m.folder) {
-            continue;
+    // How often the owner wrote to each address, and the one name each address is shown with,
+    // do not depend on what is typed: counted once per mailbox change (#1803).
+    let counts = send_counts(s, &junk, &drafts, &outgoing);
+    for (key, seen) in &counts.seen {
+        // A contact's or account's name stands over the one used most in mail.
+        let shown = facts
+            .get(key)
+            .map(|f| f.name.as_str())
+            .filter(|n| !n.is_empty())
+            .or_else(|| account_names.get(key).map(String::as_str))
+            .unwrap_or(&seen.name);
+        if people.contains_key(key) || typed.fits(shown, &seen.email) {
+            note_fit(people, facts, account_names, key, &seen.name, &seen.email, false, seen.last.min(now));
         }
-        let date = m.date.min(now);
-        // `From` on Sent Items or the Outbox is not a send: incoming mail chooses it, and a
-        // message the owner sent already has its copy there.
-        if outgoing.contains(&m.folder) {
-            for a in m.to.iter().chain(&m.cc).chain(&m.bcc) {
-                see_address(people, facts, account_names, typed, &mut matched, a.name.trim(), a.email.trim(), true, date);
+    }
+    // A name table that is full has left out addresses seen late: those are matched here, from
+    // the messages, under whatever name each message gives.
+    if counts.seen_full {
+        for m in s.mailbox.messages.values() {
+            if m.draft || junk.contains(&m.folder) || drafts.contains(&m.folder) {
+                continue;
             }
-        } else {
-            for a in std::iter::once(&m.from).chain(&m.to).chain(&m.cc) {
-                see_address(people, facts, account_names, typed, &mut matched, a.name.trim(), a.email.trim(), false, date);
+            let date = m.date.min(now);
+            let written = outgoing.contains(&m.folder);
+            // `From` on Sent Items or the Outbox is not a send: incoming mail chooses it.
+            let sources: Vec<&Address> =
+                if written { m.to.iter().chain(&m.cc).chain(&m.bcc).collect() } else { std::iter::once(&m.from).chain(&m.to).chain(&m.cc).collect() };
+            for a in sources {
+                let (name, email) = (a.name.trim(), a.email.trim());
+                if !is_valid_email(email) || !is_suggestable(email) || !typed.fits(name, email) {
+                    continue;
+                }
+                with_lower(email, |key| {
+                    if !counts.seen.contains_key(key) {
+                        note_fit(people, facts, account_names, key, name, email, written, date);
+                    }
+                });
             }
         }
     }
-    // How often the owner wrote to each address does not depend on what is typed: counted once
-    // per mailbox change (#1803).
-    let counts = send_counts(s, &junk, &drafts, &outgoing);
     // A table that is full has left out addresses first sent to late: those that fit the query
     // are counted here, from the messages, so a cap on the table never costs a match its sends.
     let mut left_out: HashMap<String, (u32, i64)> = HashMap::new();
@@ -2956,17 +3035,6 @@ fn read_messages(
         person.last_sent = Some(last);
         person.last_seen = Some(person.last_seen.map_or(last, |was| was.max(last)));
     }
-    for (&(_, email), pair) in &matched {
-        let Some(date) = pair.last else { continue };
-        if !is_valid_email(email) {
-            continue;
-        }
-        with_lower(email, |key| {
-            if let Some(person) = people.get_mut(key) {
-                see_last(person, date);
-            }
-        });
-    }
 }
 
 fn folder_sets(s: &Session) -> (HashSet<Id>, HashSet<Id>, HashSet<Id>) {
@@ -2990,22 +3058,6 @@ fn folder_sets(s: &Session) -> (HashSet<Id>, HashSet<Id>, HashSet<Id>) {
     (junk, drafts, outgoing)
 }
 
-/// Whether the pair fits, and whether it is kept in `matched`, where a miss is dated with `date`.
-fn recall<'a>(matched: &mut HashMap<(&'a str, &'a str), Pair>, typed: &Typed, name: &'a str, email: &'a str, date: i64) -> (bool, bool) {
-    if let Some(pair) = matched.get_mut(&(name, email)) {
-        if !pair.fits {
-            pair.last = Some(pair.last.map_or(date, |was| was.max(date)));
-        }
-        return (pair.fits, true);
-    }
-    let fits = typed.fits(name, email);
-    if matched.len() < MAX_SUGGEST_TRACKED {
-        matched.insert((name, email), Pair { fits, last: (!fits).then_some(date) });
-        return (fits, true);
-    }
-    (fits, false)
-}
-
 /// `email` in lower case, on the stack when it is ASCII and not over [`mailcraft_model::MAX_ADDRESS`].
 fn with_lower(email: &str, mut f: impl FnMut(&str)) {
     if email.is_ascii() && email.len() <= mailcraft_model::MAX_ADDRESS {
@@ -3027,6 +3079,71 @@ fn with_lower(email: &str, mut f: impl FnMut(&str)) {
 #[derive(Default)]
 pub(crate) struct SendCounts {
     by_address: HashMap<String, (u32, i64)>,
+    /// The one name each address that may be suggested is shown with, by lower-cased address.
+    seen: HashMap<String, Seen>,
+    /// `seen` stopped taking new addresses at [`MAX_SUGGEST_TRACKED`].
+    seen_full: bool,
+}
+
+/// An address as mail names it: its first spelling, the name used with it most often (ties: the
+/// latest use), and the latest message it is on.
+struct Seen {
+    email: String,
+    name: String,
+    last: i64,
+}
+
+/// Names tallied per address while counting. More than this many different names for one address
+/// and a new one is not tallied (shortcut: a shared mailbox with more names than this, when one
+/// of them is the common one, is still found by the others).
+const MAX_NAMES_PER_ADDRESS: usize = 32;
+
+/// The longest local part an address a person writes to has (RFC 5321).
+const MAX_LOCAL_PART: usize = 64;
+
+/// Whether an address is one a person writes to, so it may be suggested: not an Exchange legacy
+/// address (`IMCEAEX-...`, one the server did not turn into SMTP) nor one with an absurd local part.
+fn is_suggestable(email: &str) -> bool {
+    let local = email.rsplit_once('@').map_or(email, |(local, _)| local);
+    local.len() <= MAX_LOCAL_PART && !email.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("imceaex-"))
+}
+
+struct Tally {
+    email: String,
+    names: Vec<(String, u32, i64)>,
+    last: i64,
+}
+
+fn tally(rows: &mut HashMap<String, Tally>, full: &mut bool, a: &Address, date: i64) {
+    let email = a.email.trim();
+    if !is_valid_email(email) || !is_suggestable(email) {
+        return;
+    }
+    let key = email.to_lowercase();
+    if !rows.contains_key(&key) {
+        if rows.len() >= MAX_SUGGEST_TRACKED {
+            *full = true;
+            return;
+        }
+        rows.insert(key.clone(), Tally { email: email.to_string(), names: Vec::new(), last: date });
+    }
+    let Some(row) = rows.get_mut(&key) else { return };
+    row.last = row.last.max(date);
+    let name = a.name.trim();
+    if name.is_empty() {
+        return;
+    }
+    // The spelling shown is the one a message with a name wrote.
+    if row.names.is_empty() {
+        row.email = email.to_string();
+    }
+    let lower = name.to_lowercase();
+    if let Some(n) = row.names.iter_mut().find(|n| n.0.to_lowercase() == lower) {
+        n.1 = n.1.saturating_add(1);
+        n.2 = n.2.max(date);
+    } else if row.names.len() < MAX_NAMES_PER_ADDRESS {
+        row.names.push((name.to_string(), 1, date));
+    }
 }
 
 impl SendCounts {
@@ -3067,9 +3184,19 @@ fn send_counts(s: &Session, junk: &HashSet<Id>, drafts: &HashSet<Id>, outgoing: 
         return counts.clone();
     }
     let mut counts = SendCounts::default();
+    let mut tallies: HashMap<String, Tally> = HashMap::new();
     for m in s.mailbox.messages.values() {
-        if m.draft || junk.contains(&m.folder) || drafts.contains(&m.folder) || !outgoing.contains(&m.folder) {
+        if m.draft || junk.contains(&m.folder) || drafts.contains(&m.folder) {
             continue;
+        }
+        if !outgoing.contains(&m.folder) {
+            for a in std::iter::once(&m.from).chain(&m.to).chain(&m.cc) {
+                tally(&mut tallies, &mut counts.seen_full, a, m.date);
+            }
+            continue;
+        }
+        for a in m.to.iter().chain(&m.cc).chain(&m.bcc) {
+            tally(&mut tallies, &mut counts.seen_full, a, m.date);
         }
         for_each_sent_address(m, |lower| {
             if let Some(row) = counts.by_address.get_mut(lower) {
@@ -3080,6 +3207,10 @@ fn send_counts(s: &Session, junk: &HashSet<Id>, drafts: &HashSet<Id>, outgoing: 
             }
         });
     }
+    for (key, row) in tallies {
+        let name = row.names.into_iter().max_by_key(|n| (n.1, n.2)).map(|n| n.0).unwrap_or_default();
+        counts.seen.insert(key, Seen { email: row.email, name, last: row.last });
+    }
     let counts = Arc::new(counts);
     if let Some(guard) = kept.as_mut() {
         **guard = Some((key, counts.clone()));
@@ -3089,35 +3220,6 @@ fn send_counts(s: &Session, junk: &HashSet<Id>, drafts: &HashSet<Id>, outgoing: 
 
 fn see_last(person: &mut Candidate, date: i64) {
     person.last_seen = Some(person.last_seen.map_or(date, |was| was.max(date)));
-}
-
-fn see_address<'a>(
-    people: &mut HashMap<String, Candidate>,
-    facts: &HashMap<String, ContactFact>,
-    account_names: &HashMap<String, String>,
-    typed: &Typed,
-    matched: &mut HashMap<(&'a str, &'a str), Pair>,
-    name: &'a str,
-    email: &'a str,
-    sent: bool,
-    date: i64,
-) {
-    let name = name.trim();
-    let email = email.trim();
-    let (fits, kept) = recall(matched, typed, name, email, date);
-    if !fits && !sent && (kept || people.is_empty()) {
-        return;
-    }
-    if !is_valid_email(email) {
-        return;
-    }
-    with_lower(email, |key| {
-        if fits {
-            note_fit(people, facts, account_names, key, name, email, sent, date);
-        } else if !kept && let Some(person) = people.get_mut(key) {
-            see_last(person, date);
-        }
-    });
 }
 
 fn note_fit(

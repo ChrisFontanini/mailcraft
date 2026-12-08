@@ -94,6 +94,39 @@ fn embedded_html_signature_adds_no_picture_to_plain_text_or_an_edited_copy() {
 }
 
 #[test]
+fn image_only_signature_alt_survives_plain_draft_reopening_and_sending() {
+    let mut s = session();
+    run(
+        &mut s,
+        "signature.html",
+        json!({"name": "Standard", "html": format!("<html><body><img src=\"data:image/png;base64,{}\" alt=\"Synthetic studio logo\"></body></html>", png())}),
+    );
+    let fallback = s.mailbox.signature("Standard").unwrap().plain();
+    assert_eq!(fallback, "[Synthetic studio logo]");
+    run(&mut s, "mail.new", json!({"to": "recipient@example.org", "body": "Hello"}));
+    run(&mut s, "compose.formatPlain", json!({}));
+    run(&mut s, "compose.saveDraft", json!({}));
+    let draft = s.compose.as_ref().unwrap().draft.unwrap();
+    for _ in 0..2 {
+        run(&mut s, "compose.close", json!({}));
+        run(&mut s, "mail.editDraft", json!({"id": draft}));
+        let c = s.compose.as_ref().unwrap();
+        assert_eq!(c.format, crate::BodyFormat::Plain);
+        assert_eq!(c.signature.as_ref().unwrap().text.to_plain(), fallback);
+        assert!(c.body.plain().contains(&fallback));
+        run(&mut s, "compose.saveDraft", json!({}));
+        let m = s.mailbox.message(draft).unwrap();
+        assert!(m.body.text.contains(&fallback));
+        assert_eq!(m.attachments.len(), 1);
+        assert!(m.body.html.as_ref().unwrap().contains("alt=\"Synthetic studio logo\""));
+    }
+    let id = run(&mut s, "compose.send", json!({}))["id"].as_u64().unwrap();
+    let m = s.mailbox.message(id).unwrap();
+    assert!(m.body.text.contains(&fallback));
+    assert!(m.body.html.is_none() && m.attachments.is_empty());
+}
+
+#[test]
 fn draft_signature_markers_cannot_expose_hidden_content() {
     for (open, close) in [("<div hidden>", "</div>"), ("<template>", "</template>"), ("<script>", "</script>")] {
         let mut s = session();
@@ -710,4 +743,23 @@ fn a_signature_in_the_fixed_width_font_is_kept_in_it() {
     let back: mailcraft_model::Mailbox = serde_json::from_str(&json).unwrap();
     let first = back.signature("Standard").unwrap().body().paragraphs().first().unwrap().runs.first().unwrap().style.font.clone();
     assert_eq!(first.as_ref().map(|f| f.label()), Some("Courier New"));
+}
+
+#[test]
+fn a_signature_an_earlier_version_named_is_found_by_that_name() {
+    // An earlier version kept a name with two spaces (#454): set by it, it is that one, changed.
+    let mut s = session();
+    run(&mut s, "signature.set", json!({"name": "Old name", "text": "Before"}));
+    let at = s.mailbox.signatures.iter().position(|x| x.name == "Old name").unwrap();
+    s.mailbox.signatures[at].name = "Old  name".into();
+    let count = s.mailbox.signatures.len();
+    run(&mut s, "signature.set", json!({"name": "Old  name", "text": "After"}));
+    assert_eq!(s.mailbox.signatures.len(), count);
+    let kept = s.mailbox.signature("Old  name").unwrap();
+    assert_eq!((kept.name.as_str(), kept.plain().as_str()), ("Old  name", "After"));
+    // And one it kept under a name of nothing that shows, which a new one can't take.
+    s.mailbox.signatures[at].name = "\u{200b}".into();
+    run(&mut s, "signature.set", json!({"name": "\u{200b}", "text": "Again"}));
+    assert_eq!(s.mailbox.signature("\u{200b}").map(|x| x.plain()), Some("Again".to_string()));
+    assert!(s.run("signature.set", &json!({"name": "\u{200c}", "text": "New"})).is_err());
 }
