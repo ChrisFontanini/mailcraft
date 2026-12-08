@@ -1567,6 +1567,8 @@ enum Action {
     Run(&'static str),
     Flag,
     Read,
+    /// The message's details: where it came from, and every header line.
+    Details,
 }
 
 /// A message window's action keys and, when visible, its toolbar. Returns `true` if the action
@@ -1580,6 +1582,7 @@ fn actions(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, id: u64, own_keys: 
     let (icon, label, command) =
         if m.read { ("markUnread", "Mark as unread", "mail.markUnread") } else { ("markRead", "Mark as read", "mail.markRead") };
     row.push((icon, label, command, Action::Read, "windowUnread"));
+    row.push(("info", "Details", "mail.details", Action::Details, "windowDetails"));
     let mut asked = None;
     // The keys the main window has for these, when this window has the keyboard to itself.
     if own_keys && !ui.ctx().egui_wants_keyboard_input() {
@@ -1602,7 +1605,7 @@ fn actions(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, id: u64, own_keys: 
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
             for (n, (icon, label, command, action, kind)) in row.iter().enumerate() {
-                if n == 3 || n == 5 {
+                if n == 3 || n == 5 || n == 7 {
                     ui.add_space(8.0);
                 }
                 let key = crate::widgets::shortcut_text(app, command);
@@ -1650,6 +1653,12 @@ fn actions(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, id: u64, own_keys: 
             false
         }
         Action::Run("mail.archive") => app.run("mail.archive", json!({"ids": [m.id]})).is_ok(),
+        // Its window opens in the main window, where the dialogs are: looked at there.
+        Action::Details => {
+            let _ = app.run("mail.details", json!({"id": m.id}));
+            to_main(&ctx);
+            false
+        }
         Action::Run("mail.delete") => match app.run("mail.delete", json!({"ids": [m.id]})) {
             // Asked about first (it would be for good): the question is in the main window.
             Ok(answer) if answer.get("pending").is_some() => {
