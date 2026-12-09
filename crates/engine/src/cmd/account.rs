@@ -974,6 +974,14 @@ fn edit(s: &mut Session, v: &Value) -> CmdResult {
     if readdressed || left_microsoft {
         s.mailbox.restart_category_sync(id);
     }
+    // The old address's results, page cursors and in-flight answers belong to a different
+    // mailbox. Drop the search ticket so a late answer can't keep it waiting or add results.
+    if was_microsoft
+        && (readdressed || left_microsoft)
+        && s.server_search.mailboxes.iter().any(|searched| searched.account == id || s.mailbox.owner_of(searched.account).is_some_and(|a| a.id == id))
+    {
+        s.server_search.forget();
+    }
     // Only a Microsoft, Exchange or JMAP account fetches again a message its server lists as
     // another version: on any other, one waiting for that would wait for ever, and no rule would
     // read it; it is read as it is here (#566).
