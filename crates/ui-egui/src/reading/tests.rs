@@ -4557,6 +4557,26 @@ fn an_inner_percentage_table_can_keep_a_centred_wrapper_at_content_width() {
     });
 }
 
+#[test]
+fn a_narrow_signature_table_makes_room_for_its_wider_nested_table() {
+    let html = "<table class='MsoNormalTable' width='32' style='width:24pt;border-collapse:collapse'>\
+                <tr><td style='padding:0'><table class='MsoNormalTable' width='342' \
+                style='width:256.5pt;border-collapse:collapse;background-color:#c9e4ff'>\
+                <tr><td style='padding:0'>Customer Support Team</td></tr></table></td></tr></table>";
+    let message = html_message(56, ("Support", "support@example.org"), "Signature", html);
+    in_frame(false, |ctx| {
+        for (room, expected) in [(600.0, 342.0), (180.0, 180.0)] {
+            let laid = lay_out(ctx, &message, room);
+            let color = Color32::from_rgb(201, 228, 255);
+            let background = laid.items.iter().find(|i| matches!(i.kind, ItemKind::Fill { color: fill, .. } if fill == color)).unwrap();
+            assert!((background.rect.width() - expected).abs() < 1.0, "room {room}: {:?}", background.rect);
+            assert!(background.rect.max.x <= room + 0.5, "{:?}", background.rect);
+            let text = find_exact(&laid, "Customer Support Team");
+            assert!(text.rect.max.x <= background.rect.max.x + 0.5);
+        }
+    });
+}
+
 /// An inner full-width header bar fills its auto-sized wrapper in either alignment.
 #[test]
 fn a_short_header_bar_in_a_nested_table_keeps_its_alignment() {

@@ -1828,8 +1828,22 @@ fn column_widths(cx: &mut Cx<'_>, table: &Table, grid: &Grid<'_>, room: f32, dep
         Some(Length::Percent(p)) => Some(room * f32::from(p.min(100)) / 100.0),
         None => None,
     };
-    // One column that is told its width needs no measuring.
-    if let (1, Some(width)) = (n, asked) {
+    // A fixed-width wrapper may be narrower than the table it contains (Outlook signatures).
+    // Honour the inner table's explicit width where it fits, including the wrapper's cell padding.
+    // Other one-column tables with a given width still need no content measurement.
+    if let (1, Some(mut width)) = (n, asked) {
+        if matches!(table.width, Some(Length::Px(_))) {
+            let ruled = ruled(table);
+            for placed in &grid.cells {
+                for block in &placed.cell.blocks {
+                    if let BlockKind::Table(inner) = &block.kind
+                        && let Some(Length::Px(inner_width)) = inner.width
+                    {
+                        width = width.max((f32::from(inner_width) + padding(table, ruled, placed.cell).across()).min(room));
+                    }
+                }
+            }
+        }
         let width = width.max(MIN_CELL.min(room));
         return Some((vec![width], width));
     }
