@@ -25,6 +25,8 @@ sending in plain text still omits the pictures. Existing attachment Content-IDs 
 separate from those allocated to the signature.
 For a signature containing only pictures, their descriptions (`alt`) remain its plain-text
 stand-in when a draft is reopened and saved again or sent in plain text.
+If an oversized draft cannot retain the full signature in the editor, its pictures remain
+ordinary attachments when it is reopened and saved again.
 
 Under a signature that comes from a file, a message shows no **Edit signature as text** link: the file is read again for each message, so edits made to a copy would be lost. Edit the file instead.
 

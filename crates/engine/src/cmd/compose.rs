@@ -1452,15 +1452,19 @@ fn reopened(s: &Session, m: &Message) -> Compose {
     let picture_seq = pictures.iter().map(|p| p.id.saturating_sub(mailcraft_model::pictures::FIRST_ID).saturating_add(1)).max().unwrap_or(0);
     let attachments = quoted_files.unwrap_or_else(|| m.attachments.clone());
     let mut attachments: Vec<Attachment> = attachments.into_iter().filter(|a| !taken.contains(&a.content_id)).collect();
-    let signature = restored.map(|(_, mut signature, _)| {
-        signature.name = s.mailbox.account(m.account).map(|a| a.signature.clone()).unwrap_or_default();
-        for part in &signature.parts {
-            if let Some(index) = attachments.iter().position(|a| a.content_id == part.content_id && Arc::ptr_eq(&a.data, &part.data)) {
-                attachments.remove(index);
+    // Cleaning the combined body can truncate even a signature that fitted on its own.
+    // Keep its parts as ordinary files unless the complete signature survived the caps.
+    let signature = restored.filter(|(_, signature, _)| rich.as_ref().and_then(RichText::signature).as_ref() == Some(&signature.text)).map(
+        |(_, mut signature, _)| {
+            signature.name = s.mailbox.account(m.account).map(|a| a.signature.clone()).unwrap_or_default();
+            for part in &signature.parts {
+                if let Some(index) = attachments.iter().position(|a| a.content_id == part.content_id && Arc::ptr_eq(&a.data, &part.data)) {
+                    attachments.remove(index);
+                }
             }
-        }
-        signature
-    });
+            signature
+        },
+    );
     Compose {
         account: m.account,
         // From the sender address it was from, while the account still has it (#797).
@@ -2162,22 +2166,28 @@ fn body_and_attachments(c: &Compose, message_id: &str) -> (Body, Vec<Attachment>
                 .unwrap_or_default()
         };
         let (mut html, mut pictures) = mailcraft_mime_model::rich::html_signature_parts(html, &unique);
+        // Resolve against all original signature parts before renaming any of them. Exact
+        // matches take precedence over case-insensitive matches, including encoded CIDs.
+        let originals = mailcraft_model::shown::PartIndex::new(carried);
+        let blocks = mailcraft_html::parse_text(&html);
+        let mut sources: HashMap<usize, HashSet<String>> = HashMap::new();
+        for image in mailcraft_html::images(&blocks) {
+            if let mailcraft_html::BlockKind::Image { src, .. } = &image.kind
+                && let Some((index, _)) = originals.find(src)
+            {
+                sources.entry(index).or_default().insert(src.clone());
+            }
+        }
         let mut used: HashSet<String> = attachments.iter().chain(&pictures).map(|p| p.content_id.to_ascii_lowercase()).collect();
         let first = pictures.len().saturating_add(1);
         for (index, part) in carried.iter().enumerate() {
             let mut part = part.clone();
             if !used.insert(part.content_id.to_ascii_lowercase()) {
                 let id = unique(first.saturating_add(index));
-                // The HTML is already cleaned. Rewrite the actual image addresses, including
-                // case and percent-encoded CID spellings accepted by the shared part lookup.
-                let blocks = mailcraft_html::parse_text(&html);
-                for image in mailcraft_html::images(&blocks) {
-                    if let mailcraft_html::BlockKind::Image { src, .. } = &image.kind
-                        && mailcraft_model::shown::part_for(std::slice::from_ref(&part), src).is_some()
-                    {
-                        html = html
-                            .replace(&format!("src=\"{}\"", mailcraft_html::escape(src)), &format!("src=\"cid:{}\"", mailcraft_html::escape(&id)));
-                    }
+                // Each distinct source is replaced once, however often it is shown.
+                for src in sources.remove(&index).unwrap_or_default() {
+                    html =
+                        html.replace(&format!("src=\"{}\"", mailcraft_html::escape(&src)), &format!("src=\"cid:{}\"", mailcraft_html::escape(&id)));
                 }
                 part.content_id = id;
                 used.insert(part.content_id.to_ascii_lowercase());

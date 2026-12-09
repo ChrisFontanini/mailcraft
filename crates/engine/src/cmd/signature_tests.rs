@@ -146,6 +146,87 @@ fn draft_signature_markers_cannot_expose_hidden_content() {
 }
 
 #[test]
+fn truncated_draft_signature_keeps_its_picture_as_a_file() {
+    for remaining in [1, 4] {
+        let part = signature_part("logo@draft.example", b"one");
+        let before = format!("<p>{}</p>", "x".repeat(mailcraft_model::rich::MAX_CHARS - remaining));
+        let (mut s, draft) = marked_signature_draft(&before, "<p>Bounded signature</p><img src=\"cid:logo@draft.example\">", vec![part.clone()]);
+        run(&mut s, "mail.editDraft", json!({"id": draft}));
+        let c = s.compose.as_ref().unwrap();
+        assert!(c.signature.is_none());
+        assert_eq!(c.attachments, vec![part.clone()]);
+        run(&mut s, "compose.saveDraft", json!({}));
+        assert_eq!(s.mailbox.message(draft).unwrap().attachments, vec![part]);
+    }
+}
+
+#[test]
+fn signature_cid_renaming_keeps_exact_and_encoded_matches_distinct() {
+    let first = signature_part("Logo@draft.example", b"one");
+    let second = signature_part("logo@draft.example", b"two");
+    let html = "<p>Signature</p><img src=\"cid:Logo@draft.example\"><img src=\"cid:logo@draft.example\">\
+                <img src=\"cid:%4Cogo@draft.example\"><img src=\"CID:LOGO@draft.example\">";
+    let (mut s, draft) = marked_signature_draft("<p>Message</p>", html, vec![first.clone(), second.clone()]);
+    for _ in 0..2 {
+        run(&mut s, "mail.editDraft", json!({"id": draft}));
+        run(&mut s, "compose.saveDraft", json!({}));
+        let m = s.mailbox.message(draft).unwrap();
+        assert_eq!(m.attachments.len(), 2);
+        assert_ne!(m.attachments[0].content_id.to_ascii_lowercase(), m.attachments[1].content_id.to_ascii_lowercase());
+        let blocks = mailcraft_html::parse_text(m.body.html.as_ref().unwrap());
+        let parts = mailcraft_model::shown::PartIndex::new(&m.attachments);
+        let drawn: Vec<_> = mailcraft_html::images(&blocks)
+            .into_iter()
+            .filter_map(|b| match &b.kind {
+                mailcraft_html::BlockKind::Image { src, .. } => Some(parts.find(src).unwrap().1.data.as_slice()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(drawn, vec![first.data.as_slice(), second.data.as_slice(), first.data.as_slice(), first.data.as_slice()]);
+        run(&mut s, "compose.close", json!({}));
+    }
+}
+
+#[test]
+fn repeated_signature_sources_are_remapped_together_on_a_collision() {
+    let part = signature_part("logo@draft.example", b"one");
+    // Separate storage with the same CID leaves a second file outside the restored snapshot.
+    let other = signature_part("logo@draft.example", b"two");
+    let count = 10_000;
+    let html = format!("<p>Signature</p>{}", "<img src=\"cid:logo@draft.example\">".repeat(count));
+    let (mut s, draft) = marked_signature_draft("<p>Message</p>", &html, vec![part.clone(), other.clone()]);
+    run(&mut s, "mail.editDraft", json!({"id": draft}));
+    run(&mut s, "compose.saveDraft", json!({}));
+    let m = s.mailbox.message(draft).unwrap();
+    assert_eq!(m.attachments.len(), 2);
+    assert!(m.attachments.contains(&other));
+    let remapped = m.attachments.iter().find(|p| p.data == part.data).unwrap();
+    assert_ne!(remapped.content_id, part.content_id);
+    let html = m.body.html.as_ref().unwrap();
+    assert_eq!(html.matches(&format!("src=\"cid:{}\"", remapped.content_id)).count(), count);
+    assert!(!html.contains("src=\"cid:logo@draft.example\""));
+}
+
+fn signature_part(cid: &str, suffix: &[u8]) -> mailcraft_model::Attachment {
+    let mut bytes = b"\x89PNG\r\n\x1a\nIHDR....".to_vec();
+    bytes.extend_from_slice(suffix);
+    mailcraft_model::Attachment { content_id: cid.to_string(), inline: true, ..mailcraft_model::Attachment::new("synthetic.png", "image/png", bytes) }
+}
+
+fn marked_signature_draft(before: &str, signature: &str, parts: Vec<mailcraft_model::Attachment>) -> (Session, u64) {
+    let mut s = session();
+    run(&mut s, "mail.new", json!({"to": "recipient@example.org", "body": "Message"}));
+    run(&mut s, "compose.formatHtml", json!({}));
+    run(&mut s, "compose.saveDraft", json!({}));
+    let draft = s.compose.as_ref().unwrap().draft.unwrap();
+    run(&mut s, "compose.close", json!({}));
+    let m = s.mailbox.message_mut(draft).unwrap();
+    m.body.html = Some(format!("<html><body>{before}<!--mailcraft-signature-->{signature}<!--/mailcraft-signature--></body></html>"));
+    m.attachments = parts;
+    (s, draft)
+}
+
+#[test]
 fn reopened_draft_signature_parts_over_the_caps_fall_back_without_a_big_part() {
     let small = b"\x89PNG\r\n\x1a\nIHDR....".to_vec();
     let mut big = small.clone();
