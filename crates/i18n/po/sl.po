@@ -13153,6 +13153,12 @@ msgid "Nothing was copied or cut: copy or cut an appointment first"
 msgstr "Nič ni bilo kopirano ali izrezano: najprej kopirajte ali izrežite sestanek"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+#, fuzzy
+msgid "Nothing was done: these senders have {n} messages in this folder, and Delete All and Move All take at most {max} at once. Tick fewer senders, or delete or move some of their messages from the message list first."
+msgstr "Nič ni bilo storjeno: ti pošiljatelji imajo v tej mapi {n} sporočil, Izbriši vse in Premakni vse pa naenkrat obdelata največ {max}. Označite manj pošiljateljev ali najprej izbrišite ali premaknite nekaj njihovih sporočil s seznama sporočil."
+
+#. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
 msgid "Nothing was done: what the agent asked about changed after you were asked."

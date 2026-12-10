@@ -23,6 +23,9 @@ use crate::widgets::primary_button;
 
 pub const WIDTH: f32 = 720.0;
 
+/// The sender column's width: a longer name or address is cut short, whole on hover.
+const NAME_WIDTH: f32 = 240.0;
+
 /// A sender, as `mail.senders` answers it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Row {
@@ -46,6 +49,8 @@ pub struct Senders {
     pub(crate) more: u64,
     /// The senders ticked, by address.
     pub(crate) ticked: BTreeSet<String>,
+    /// Why Delete All or Move All did nothing: said in the dialog, which stays open.
+    pub(crate) refused: Option<String>,
 }
 
 impl Senders {
@@ -86,7 +91,14 @@ impl Senders {
             rows,
             more: answer.get("more").and_then(Value::as_u64).unwrap_or(0),
             ticked: BTreeSet::new(),
+            refused: None,
         }
+    }
+
+    /// The account the folder is of: whose outcomes its rows say (each account's address has
+    /// its own unsubscribe link).
+    fn account(&self, app: &MailApp) -> mailcraft_model::Id {
+        app.session.mailbox.folder(self.folder).map_or(0, |f| f.account)
     }
 
     fn ticked_rows(&self) -> impl Iterator<Item = &Row> {
@@ -95,18 +107,25 @@ impl Senders {
 
     /// The newest message of each ticked sender that offers a way MailCraft takes itself (one
     /// click, or by mail; a page is opened from a message), and isn't unsubscribed from already
-    /// (a failed one is tried again): what Unsubscribe goes ahead with. A message gone since the
+    /// in this folder's account (taken, or a request in the Outbox): what Unsubscribe goes ahead
+    /// with. A failed one is tried again, and one whose page was only opened (nothing says it
+    /// was done there) is asked again the way its newest message gives. A message gone since the
     /// list was counted (a sync, Delete All) is left out, so that it doesn't fail the others.
     pub(crate) fn to_unsubscribe(&self, app: &MailApp) -> Vec<Id> {
-        let done = |r: &Row| matches!(unsub::outcome(app, &r.sender), Some(o) if !matches!(o, unsub::Outcome::Failed(_)));
+        let account = self.account(app);
+        let done = |r: &Row| matches!(unsub::outcome(app, account, &r.sender), Some(unsub::Outcome::Accepted | unsub::Outcome::Queued));
         let here = |r: &Row| app.session.mailbox.message(r.newest).is_some();
         self.ticked_rows().filter(|r| takes_itself(app, r) && !done(r) && here(r)).map(|r| r.newest).collect()
     }
 
     /// Every message in the folder of the ticked senders: what Delete All and Move All act on.
-    pub(crate) fn their_messages(&self, app: &MailApp) -> Vec<Id> {
+    /// More than one command takes ([`MAX_IDS`](mailcraft_engine::p::MAX_IDS)) is refused here,
+    /// with why, before anything is done: never a part of them, never a command that fails
+    /// after the dialog has closed.
+    pub(crate) fn their_messages(&self, app: &MailApp) -> Result<Vec<Id>, String> {
         let senders: HashSet<String> = self.ticked.iter().cloned().collect();
-        mailcraft_engine::cmd::unsubscribe::of_senders(&app.session.mailbox, self.folder, &senders)
+        let ids = mailcraft_engine::cmd::unsubscribe::of_senders(&app.session.mailbox, self.folder, &senders);
+        whole(ids)
     }
 
     /// The dialog's contents. Returns what to run once it has closed (`None` while it stays open),
@@ -145,6 +164,9 @@ impl Senders {
                     .color(t.text_dim),
             );
         }
+        if let Some(why) = &self.refused {
+            ui.label(RichText::new(why).color(t.orange));
+        }
         let unsubscribe = self.to_unsubscribe(app);
         let any = !self.ticked.is_empty();
         let mut then = None;
@@ -154,11 +176,18 @@ impl Senders {
                 then = Some(Vec::new());
             }
             if ui.add_enabled(any, egui::Button::new(tl!("Move All…")).min_size(vec2(72.0, 26.0))).clicked() {
-                let ids = self.their_messages(app);
-                then = Some(vec![("mail.select".to_string(), json!({"ids": ids})), ("ui.dialog".to_string(), json!({"name": "moveItems"}))]);
+                match self.their_messages(app) {
+                    Ok(ids) => {
+                        then = Some(vec![("mail.select".to_string(), json!({"ids": ids})), ("ui.dialog".to_string(), json!({"name": "moveItems"}))]);
+                    }
+                    Err(why) => self.refused = Some(why),
+                }
             }
             if ui.add_enabled(any, egui::Button::new(tl!("Delete All")).min_size(vec2(72.0, 26.0))).clicked() {
-                then = Some(vec![("mail.delete".to_string(), json!({"ids": self.their_messages(app)}))]);
+                match self.their_messages(app) {
+                    Ok(ids) => then = Some(vec![("mail.delete".to_string(), json!({"ids": ids}))]),
+                    Err(why) => self.refused = Some(why),
+                }
             }
             let tip = tl!("Each ticked sender's newest message says how: MailCraft asks first.");
             // One unsubscribe at a time: the button waits for the requests on their way.
@@ -172,10 +201,12 @@ impl Senders {
 
     fn table(&mut self, app: &MailApp, ui: &mut Ui, t: &Tokens) {
         let (now, twelve) = (app.session.now(), app.session.prefs.twelve_hour);
+        let account = self.account(app);
         egui::ScrollArea::vertical().id_salt("senders_rows").max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
             egui::Grid::new("senders_grid").num_columns(6).striped(true).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
                 let mut all = !self.rows.is_empty() && self.rows.iter().all(|r| self.ticked.contains(&r.sender));
                 if ui.add(egui::Checkbox::without_text(&mut all)).on_hover_text(tl!("Tick every sender listed")).changed() {
+                    self.refused = None;
                     self.ticked = if all { self.rows.iter().map(|r| r.sender.clone()).collect() } else { BTreeSet::new() };
                 }
                 for head in [tl!("Sender"), tl!("Messages"), tl!("Unread"), tl!("Last received"), tl!("How to unsubscribe")] {
@@ -185,6 +216,7 @@ impl Senders {
                 for r in &self.rows {
                     let mut on = self.ticked.contains(&r.sender);
                     if ui.add(egui::Checkbox::without_text(&mut on)).changed() {
+                        self.refused = None;
                         if on {
                             self.ticked.insert(r.sender.clone());
                         } else {
@@ -192,9 +224,11 @@ impl Senders {
                         }
                     }
                     ui.vertical(|ui| {
-                        // On one line each, however long: the column is as wide as they are.
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                        ui.set_min_width(240.0);
+                        // On one line each, cut short to the column, which is as wide whatever
+                        // the name: the columns after it stay in the window. The whole of each on
+                        // hover.
+                        ui.set_width(NAME_WIDTH);
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         let name = if r.name.trim().is_empty() { r.sender.clone() } else { r.name.clone() };
                         ui.horizontal(|ui| {
@@ -202,16 +236,18 @@ impl Senders {
                                 let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
                                 crate::icons::paint(ui.painter(), rect, "warning", t.text, t.orange);
                             }
-                            ui.label(one_line(&name, 50));
+                            let name = one_line(&name, 200);
+                            ui.label(name.as_str()).on_hover_text(name);
                         });
-                        ui.label(RichText::new(one_line(&r.sender, 60)).color(t.text_dim).small());
+                        let sender = one_line(&r.sender, 320);
+                        ui.label(RichText::new(sender.as_str()).color(t.text_dim).small()).on_hover_text(sender);
                     });
                     ui.label(r.messages.to_string());
                     let share = r.unread.saturating_mul(100).checked_div(r.messages).unwrap_or(0);
                     // The count beside the share: 1 of 1 000 is 0 %, and isn't none.
                     ui.label(format!("{} ({share} %)", r.unread));
                     ui.label(crate::dates::list_label(r.last, now, app.session.offset_at(r.last), twelve));
-                    let (said, tip) = way_text(app, r);
+                    let (said, tip) = way_text(app, account, r);
                     let resp = ui.label(RichText::new(said).color(if r.way.is_some() { t.text } else { t.text_dim }));
                     if !tip.is_empty() {
                         resp.on_hover_text(tip);
@@ -223,9 +259,23 @@ impl Senders {
     }
 }
 
+/// Every id, or why not: more than one command takes ([`MAX_IDS`](mailcraft_engine::p::MAX_IDS)).
+pub(crate) fn whole(ids: Vec<Id>) -> Result<Vec<Id>, String> {
+    let max = mailcraft_engine::p::MAX_IDS;
+    if ids.len() <= max {
+        return Ok(ids);
+    }
+    Err(crate::i18n::fmt(
+        tl!(
+            "Nothing was done: these senders have {n} messages in this folder, and Delete All and Move All take at most {max} at once. Tick fewer senders, or delete or move some of their messages from the message list first."
+        ),
+        &[("n", &ids.len().to_string()), ("max", &max.to_string())],
+    ))
+}
+
 /// How a sender's row says it can be unsubscribed from, or what came of it, and why not.
-fn way_text(app: &MailApp, r: &Row) -> (String, String) {
-    match unsub::outcome(app, &r.sender) {
+fn way_text(app: &MailApp, account: Id, r: &Row) -> (String, String) {
+    match unsub::outcome(app, account, &r.sender) {
         Some(unsub::Outcome::Accepted) => return (tl!("Unsubscribed").to_string(), String::new()),
         Some(unsub::Outcome::Queued) => return (tl!("Request in your Outbox").to_string(), String::new()),
         Some(unsub::Outcome::Opened) => return (tl!("Page opened").to_string(), String::new()),

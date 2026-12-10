@@ -13126,6 +13126,12 @@ msgid "Nothing was copied or cut: copy or cut an appointment first"
 msgstr "Nic nebylo zkopírováno ani vyjmuto: nejprve zkopírujte nebo vyjměte událost"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+#, fuzzy
+msgid "Nothing was done: these senders have {n} messages in this folder, and Delete All and Move All take at most {max} at once. Tick fewer senders, or delete or move some of their messages from the message list first."
+msgstr "Nic se neprovedlo: tito odesílatelé mají v této složce {n} zpráv a Odstranit vše a Přesunout vše zpracují najednou nejvýše {max}. Zaškrtněte méně odesílatelů nebo nejprve odstraňte či přesuňte část jejich zpráv ze seznamu zpráv."
+
+#. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
 msgid "Nothing was done: what the agent asked about changed after you were asked."

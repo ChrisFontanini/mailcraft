@@ -13075,6 +13075,12 @@ msgid "Nothing was copied or cut: copy or cut an appointment first"
 msgstr "未复制或剪切任何内容：请先复制或剪切一项约会"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+#, fuzzy
+msgid "Nothing was done: these senders have {n} messages in this folder, and Delete All and Move All take at most {max} at once. Tick fewer senders, or delete or move some of their messages from the message list first."
+msgstr "未执行任何操作：这些发件人在此文件夹中有 {n} 封邮件，而“全部删除”和“全部移动”一次最多处理 {max} 封。请勾选更少的发件人，或先从邮件列表中删除或移动他们的部分邮件。"
+
+#. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
 msgid "Nothing was done: what the agent asked about changed after you were asked."

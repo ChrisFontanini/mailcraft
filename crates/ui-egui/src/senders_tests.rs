@@ -212,3 +212,67 @@ fn a_ticked_sender_whose_message_went_since_the_list_was_counted_doesnt_fail_the
     app.session.mailbox.remove_message(ids[2]).unwrap();
     assert!(to_unsubscribe(&app).is_empty(), "a message gone is left out, not sent to fail the others");
 }
+
+#[test]
+fn a_page_only_opened_doesnt_keep_a_sender_from_being_unsubscribed_by_mail() {
+    use crate::reading::unsubscribe::{Outcome, say};
+    let (mut app, ids) = app();
+    app.run("mail.senders", json!({})).unwrap();
+    senders(&mut app).ticked.insert("deals@shop.example".to_string());
+    // Its page was opened from a message: nothing says it was done there.
+    say(&mut app, ids[2], Outcome::Opened);
+    match &app.dialog {
+        Some(Dialog::Senders(d)) => assert_eq!(d.to_unsubscribe(&app), [ids[2]]),
+        _ => panic!("Senders isn't open"),
+    }
+}
+
+#[test]
+fn more_messages_than_one_command_takes_are_refused_whole_never_cut_short() {
+    let max = mailcraft_engine::p::MAX_IDS;
+    let all: Vec<u64> = (1..=max as u64).collect();
+    assert_eq!(crate::senders::whole(all.clone()), Ok(all));
+    let over: Vec<u64> = (1..=max as u64 + 1).collect();
+    let why = crate::senders::whole(over).unwrap_err();
+    assert!(why.contains("100001") && why.contains("100000"), "{why}");
+}
+
+#[test]
+fn delete_all_and_move_all_over_the_limit_do_nothing_and_say_why_in_the_dialog() {
+    let (mut app, ids) = app();
+    let inbox = app.session.view.folder;
+    for n in 0..mailcraft_engine::p::MAX_IDS {
+        let m =
+            Message { folder: inbox, from: Address::new("", "letter@news.example"), uid: 100 + n as u32, date: NOW - 10_000, ..Message::default() };
+        app.session.mailbox.add_message(m).unwrap();
+    }
+    app.run("mail.senders", json!({})).unwrap();
+    senders(&mut app).ticked.insert("letter@news.example".to_string());
+    let mut harness = window(app);
+    harness.run_steps(2);
+    for button in ["Delete All", "Move All…"] {
+        harness.get_by_label(button).click();
+        harness.run_steps(3);
+        assert!(harness.query_all_by_label_contains("Nothing was done").next().is_some(), "{button}");
+        let app = harness.state();
+        assert!(matches!(app.dialog, Some(Dialog::Senders(_))), "{button}: the dialog stays open");
+        assert!(app.session.mailbox.message(ids[0]).is_some_and(|m| m.folder == inbox), "{button}: nothing moved");
+        assert!(app.session.sel.messages.len() < 2, "{button}: nothing selected");
+    }
+}
+
+#[test]
+fn a_long_sender_name_leaves_how_to_unsubscribe_in_the_window() {
+    let (mut app, _) = app();
+    // Wide characters too: as many of them take twice the room.
+    let long = "A very long sender name that goes on and on, 長い名前の送信者がずっと続きます ".repeat(4);
+    let inbox = app.session.view.folder;
+    let m = Message { folder: inbox, from: Address::new(long.trim(), "long@names.example"), uid: 40, date: NOW, ..Message::default() };
+    app.session.mailbox.add_message(m).unwrap();
+    app.run("mail.senders", json!({})).unwrap();
+    let mut harness = window(app);
+    harness.run_steps(2);
+    let title = harness.get_by_label_contains("Senders in").rect();
+    let head = harness.get_by_label("How to unsubscribe").rect();
+    assert!(head.right() <= title.left() + crate::senders::WIDTH + 1.0, "{head:?} past the dialog from {title:?}");
+}

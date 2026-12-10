@@ -13081,6 +13081,12 @@ msgid "Nothing was copied or cut: copy or cut an appointment first"
 msgstr "コピーも切り取りもされていません: 先に予定をコピーするか切り取ってください"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+#, fuzzy
+msgid "Nothing was done: these senders have {n} messages in this folder, and Delete All and Move All take at most {max} at once. Tick fewer senders, or delete or move some of their messages from the message list first."
+msgstr "何も実行されませんでした: これらの送信者のメッセージはこのフォルダーに {n} 件あり、「すべて削除」と「すべて移動」で一度に扱えるのは最大 {max} 件です。チェックする送信者を減らすか、先にメッセージ一覧から一部のメッセージを削除または移動してください。"
+
+#. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
 msgid "Nothing was done: what the agent asked about changed after you were asked."
@@ -23140,7 +23146,7 @@ msgstr "一覧のすべての送信者にチェック"
 #: crates/ui-egui/src/senders.rs
 #, fuzzy
 msgid "Tick senders to unsubscribe from their lists, or to delete or move all their messages in this folder."
-msgstr "配信停止するリストの送信者にチェックを付けるか、このフォルダー内のすべてのメッセージを削除または移動します。"
+msgstr "送信者にチェックを付けて、そのリストの配信を停止するか、このフォルダー内のその送信者のメッセージをすべて削除または移動します。"
 
 #. interface
 #: crates/ui-egui/src/merge_contacts.rs

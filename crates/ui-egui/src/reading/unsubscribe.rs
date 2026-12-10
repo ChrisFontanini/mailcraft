@@ -14,8 +14,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::Receiver;
 
 use egui::{Sense, Ui, vec2};
-use mailcraft_model::Message;
 use mailcraft_model::unsubscribe::{Way, way};
+use mailcraft_model::{FolderKind, Id, Message};
 use serde_json::{Value, json};
 
 use super::Place;
@@ -40,6 +40,11 @@ pub(crate) enum Outcome {
 /// The most outcomes kept (one a message), and the most one-click requests waiting their turn.
 const MAX_KEPT: usize = 1_000;
 
+/// A sender as an account received them: the account's id and the sender's address
+/// ([`sender_key`](mailcraft_engine::cmd::unsubscribe::sender_key)). Each account's address was
+/// given its own unsubscribe link, so what came of one account's says nothing of another's.
+pub(crate) type SenderKey = (Id, String);
+
 /// The one-click unsubscribes on their way, one at a time, and what came of each.
 #[derive(Default)]
 pub(crate) struct Unsubscribing {
@@ -49,12 +54,16 @@ pub(crate) struct Unsubscribing {
     waiting: VecDeque<(u64, String)>,
     /// What came of unsubscribing, by message.
     said: HashMap<u64, Outcome>,
-    /// And by sender ([`sender_key`](mailcraft_engine::cmd::unsubscribe::sender_key)), whichever
-    /// of their messages it was from: what Senders says on a sender's row.
-    by_sender: HashMap<String, Outcome>,
+    /// And by sender, in the account that received them ([`SenderKey`]), whichever of their
+    /// messages it was from: what Senders says on a sender's row.
+    by_sender: HashMap<SenderKey, Outcome>,
     /// The sender of each one-click request on its way or waiting, taken as it was sent: the
     /// message may be gone (Delete All) by the time the answer comes.
-    sender_of: HashMap<u64, String>,
+    sender_of: HashMap<u64, SenderKey>,
+    /// Each request by mail written to an Outbox, by its id: the message it unsubscribes from, and
+    /// its sender. Watched ([`settle`]) until it is sent or gone, so that one taken out of the
+    /// Outbox unsent (deleted) no longer says Queued.
+    queued: HashMap<Id, (u64, SenderKey)>,
     /// The right-click menu's answer ([`any_offered`]): for which mailbox revision and selection.
     menu: Option<(u64, Vec<u64>, bool)>,
 }
@@ -107,9 +116,62 @@ pub(crate) fn say(app: &mut MailApp, id: u64, outcome: Outcome) {
     u.said.insert(id, outcome);
 }
 
-/// Who message `id` is from, as Senders counts them; `None` when it is gone or has no address.
-fn sender_of(app: &MailApp, id: u64) -> Option<String> {
-    app.session.mailbox.message(id).map(mailcraft_engine::cmd::unsubscribe::sender_key).filter(|s| !s.is_empty())
+/// Who message `id` is from, in the account that received it, as Senders counts them; `None`
+/// when it is gone or has no address.
+fn sender_of(app: &MailApp, id: u64) -> Option<SenderKey> {
+    let m = app.session.mailbox.message(id)?;
+    let sender = mailcraft_engine::cmd::unsubscribe::sender_key(m);
+    (!sender.is_empty()).then_some((m.account, sender))
+}
+
+/// A request by mail for message `id` is in the Outbox as message `request` (`None` when the
+/// engine didn't say which): Queued, and watched until it is sent or taken out unsent.
+fn queue(app: &mut MailApp, id: u64, request: Option<Id>) {
+    let sender = sender_of(app, id);
+    say(app, id, Outcome::Queued);
+    let (Some(request), Some(sender)) = (request, sender) else { return };
+    // lean: at MAX_KEPT watched, a further one isn't: it stays Queued, as before #2625.
+    if app.unsubscribing.queued.len() < MAX_KEPT {
+        app.unsubscribing.queued.insert(request, (id, sender));
+    }
+}
+
+/// The requests by mail as they stand now: one still in the Outbox is Queued (again, after an
+/// Undo); one sent (in Sent Items) is left Queued and no longer watched; one taken elsewhere
+/// unsent (deleted to Deleted Items, moved) is Queued no longer, so that its sender can be
+/// unsubscribed from again. One gone altogether may have been sent (a server that files its own
+/// copy) or deleted for good: what it said is kept (fail safe: never a second request for one
+/// that may have gone), and it is no longer watched.
+pub(crate) fn settle(app: &mut MailApp) {
+    if app.unsubscribing.queued.is_empty() {
+        return;
+    }
+    let mb = &app.session.mailbox;
+    let (mut done, mut back, mut out) = (Vec::new(), Vec::new(), Vec::new());
+    for (request, (id, sender)) in &app.unsubscribing.queued {
+        match mb.message(*request).and_then(|m| mb.folder(m.folder)).map(|f| f.kind) {
+            Some(FolderKind::Outbox) => back.push((*id, sender.clone())),
+            Some(FolderKind::Sent) | None => done.push(*request),
+            Some(_) => out.push((*id, sender.clone())),
+        }
+    }
+    let u = &mut app.unsubscribing;
+    for request in done {
+        u.queued.remove(&request);
+    }
+    for (id, sender) in &out {
+        if u.said.get(id) == Some(&Outcome::Queued) {
+            u.said.remove(id);
+        }
+        // (Another request for the sender still in an Outbox keeps it Queued.)
+        if !back.iter().any(|(_, s)| s == sender) && u.by_sender.get(sender) == Some(&Outcome::Queued) {
+            u.by_sender.remove(sender);
+        }
+    }
+    for (id, sender) in back {
+        u.said.entry(id).or_insert(Outcome::Queued);
+        u.by_sender.entry(sender).or_insert(Outcome::Queued);
+    }
 }
 
 /// A one-click request for `id` sent or queued: its sender is kept until the answer.
@@ -121,6 +183,7 @@ fn keep_sender(app: &mut MailApp, id: u64) {
 
 /// The answer of the one-click unsubscribe on its way, once it has come; then the next waiting.
 pub(crate) fn poll(app: &mut MailApp) {
+    settle(app);
     if let Some((id, rx)) = &app.unsubscribing.flying {
         let id = *id;
         let answer = match rx.try_recv() {
@@ -144,10 +207,10 @@ pub(crate) fn poll(app: &mut MailApp) {
     }
 }
 
-/// What came of unsubscribing from `sender` (by any of their messages), once something has:
-/// Senders says it on its row.
-pub(crate) fn outcome(app: &MailApp, sender: &str) -> Option<Outcome> {
-    app.unsubscribing.by_sender.get(sender).cloned()
+/// What came of unsubscribing `account` from `sender` (by any of their messages), once something
+/// has: Senders says it on its row.
+pub(crate) fn outcome(app: &MailApp, account: Id, sender: &str) -> Option<Outcome> {
+    app.unsubscribing.by_sender.get(&(account, sender.to_string())).cloned()
 }
 
 /// How many one-click requests are waiting their turn (not the one on its way): what Stop drops.
@@ -473,11 +536,12 @@ fn many(app: &mut MailApp, p: &Value) -> Result<Value, String> {
     }
     for (id, ..) in plan.mail {
         // A request the owner (or the agent's question) didn't see listed isn't written.
-        if !asked.contains(&id) || app.session.run("mail.unsubscribe", &json!({"id": id, "send": true})).is_err() {
+        let sent = if asked.contains(&id) { app.session.run("mail.unsubscribe", &json!({"id": id, "send": true})).ok() } else { None };
+        let Some(sent) = sent else {
             left_out += 1;
             continue;
-        }
-        say(app, id, Outcome::Queued);
+        };
+        queue(app, id, sent.get("request").and_then(Value::as_u64));
         mail += 1;
     }
     poll(app);
@@ -514,8 +578,8 @@ fn unsubscribe(app: &mut MailApp, p: &Value) -> Result<Value, String> {
             Ok(json!({"message": id, "way": "oneClick", "started": true}))
         }
         Some("mail") => {
-            app.session.run("mail.unsubscribe", &json!({"id": id, "send": true})).map_err(|e| e.to_string())?;
-            say(app, id, Outcome::Queued);
+            let sent = app.session.run("mail.unsubscribe", &json!({"id": id, "send": true})).map_err(|e| e.to_string())?;
+            queue(app, id, sent.get("request").and_then(Value::as_u64));
             Ok(json!({"message": id, "way": "mail", "sent": true}))
         }
         Some("page") => {

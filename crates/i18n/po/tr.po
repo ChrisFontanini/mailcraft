@@ -13107,6 +13107,12 @@ msgid "Nothing was copied or cut: copy or cut an appointment first"
 msgstr "Hiçbir şey kopyalanmadı veya kesilmedi: önce bir randevuyu kopyalayın veya kesin"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+#, fuzzy
+msgid "Nothing was done: these senders have {n} messages in this folder, and Delete All and Move All take at most {max} at once. Tick fewer senders, or delete or move some of their messages from the message list first."
+msgstr "Hiçbir şey yapılmadı: bu gönderenlerin bu klasörde {n} iletisi var ve Tümünü sil ile Tümünü taşı aynı anda en çok {max} ileti işler. Daha az gönderen işaretleyin ya da önce iletilerinin bir kısmını ileti listesinden silin veya taşıyın."
+
+#. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
 msgid "Nothing was done: what the agent asked about changed after you were asked."
@@ -20584,7 +20590,7 @@ msgstr "Liste sunucusu isteği kabul etti. Listeden gelen e-postaların durması
 #: crates/ui-egui/src/senders.rs
 #, fuzzy
 msgid "The lists not yet asked aren't asked; the one being asked still is."
-msgstr "Henüz istenmeyen listeler istenmez; istenmekte olan yine de istenir."
+msgstr "Sırada bekleyen istekler iptal edilir; şu anda gönderilmekte olan istek iptal edilmez."
 
 #. interface
 #: crates/ui-egui/src/attachment_preview.rs

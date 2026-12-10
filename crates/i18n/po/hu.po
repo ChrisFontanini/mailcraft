@@ -13081,6 +13081,12 @@ msgid "Nothing was copied or cut: copy or cut an appointment first"
 msgstr "Semmi sem lett másolva vagy kivágva: előbb másoljon vagy vágjon ki egy találkozót"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+#, fuzzy
+msgid "Nothing was done: these senders have {n} messages in this folder, and Delete All and Move All take at most {max} at once. Tick fewer senders, or delete or move some of their messages from the message list first."
+msgstr "Nem történt semmi: ezeknek a feladóknak {n} üzenetük van ebben a mappában, az Összes törlése és az Összes áthelyezése pedig egyszerre legfeljebb {max} üzenetet kezel. Jelöljön ki kevesebb feladót, vagy előbb törölje vagy helyezze át néhány üzenetüket az üzenetlistából."
+
+#. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
 msgid "Nothing was done: what the agent asked about changed after you were asked."

@@ -549,7 +549,8 @@ fn a_sender_is_kept_unsubscribed_from_though_its_message_went_before_the_answer(
     app.session.mailbox.messages.remove(&id);
     answers.lock().unwrap()[0].send(Ok(())).unwrap();
     poll(&mut app);
-    assert_eq!(super::outcome(&app, "letter@news.example"), Some(Outcome::Accepted));
+    let account = app.session.mailbox.accounts[0].id;
+    assert_eq!(super::outcome(&app, account, "letter@news.example"), Some(Outcome::Accepted));
     assert!(app.unsubscribing.sender_of.is_empty(), "nothing kept once answered");
 }
 
@@ -561,4 +562,45 @@ fn stop_forgets_the_senders_of_the_requests_it_drops() {
     app.execute("ui.unsubscribeMany", json!({"ids": [first, second]})).unwrap();
     assert_eq!(super::stop(&mut app), 1);
     assert_eq!(app.unsubscribing.sender_of.len(), 1, "only the one on its way");
+}
+
+#[test]
+fn what_came_of_a_sender_is_kept_for_the_account_that_received_the_mail() {
+    let (mut app, id) = list_app(&ONE_CLICK);
+    let account = app.session.mailbox.message(id).unwrap().account;
+    super::say(&mut app, id, Outcome::Accepted);
+    assert_eq!(super::outcome(&app, account, "letter@news.example"), Some(Outcome::Accepted));
+    // Another account's address had a link of its own, never asked: nothing came of it.
+    assert_eq!(super::outcome(&app, account + 1, "letter@news.example"), None);
+}
+
+#[test]
+fn a_request_by_mail_deleted_before_it_went_is_queued_no_longer_and_one_sent_stays() {
+    use mailcraft_model::FolderKind;
+    let (mut app, _) = list_app(&[]);
+    let shop = add_at(&mut app, "deals@shop.example", 60, &[("List-Unsubscribe", "<mailto:leave@shop.example>")]);
+    let account = app.session.mailbox.message(shop).unwrap().account;
+    let folder = |app: &MailApp, kind| app.session.mailbox.folders.iter().find(|f| f.kind == kind).map(|f| f.id).unwrap();
+    let outbox = folder(&app, FolderKind::Outbox);
+    let queued = |app: &MailApp| super::outcome(app, account, "deals@shop.example");
+    app.execute("ui.unsubscribeMany", json!({"ids": [shop], "mail": [shop]})).unwrap();
+    let request = app.session.mailbox.messages_in(outbox).map(|m| m.id).next().unwrap();
+    assert_eq!(queued(&app), Some(Outcome::Queued));
+    // Deleted from the Outbox before Send/Receive: it never went, and the sender can be asked again.
+    app.session.run("mail.delete", &json!({"ids": [request]})).unwrap();
+    poll(&mut app);
+    assert_eq!((queued(&app), app.unsubscribing.said.get(&shop)), (None, None));
+    // Undone, it is back in the Outbox: Queued again.
+    app.session.run("edit.undo", &json!({})).unwrap();
+    poll(&mut app);
+    assert_eq!(app.session.mailbox.message(request).map(|m| m.folder), Some(outbox));
+    assert_eq!(queued(&app), Some(Outcome::Queued));
+    // Sent (filed in Sent Items): it stays Queued, even once that copy is deleted.
+    let sent = folder(&app, FolderKind::Sent);
+    app.session.mailbox.move_message(request, sent).unwrap();
+    poll(&mut app);
+    assert!(app.unsubscribing.queued.is_empty(), "a request sent is no longer watched");
+    app.session.run("mail.delete", &json!({"ids": [request]})).unwrap();
+    poll(&mut app);
+    assert_eq!(queued(&app), Some(Outcome::Queued));
 }
