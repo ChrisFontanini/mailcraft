@@ -38,6 +38,11 @@ fn opened(w: &Window) -> Vec<String> {
         .collect()
 }
 
+/// The account has signed in: its tokens are taken in.
+fn signed_in(w: &mut Window, id: u64) {
+    w.state_mut().tokens.insert(id, Tokens { access: "a".into(), refresh: "r".into(), ..Default::default() });
+}
+
 fn page(app: &MailApp) -> Option<&'static str> {
     app.microsoft_removed.first().map(|r| r.page)
 }
@@ -134,7 +139,10 @@ fn the_line_goes_when_the_account_is_added_again() {
     let id = add(&mut w, microsoft("owner@contoso.example"));
     remove(&mut w, id);
     assert!(!w.state().microsoft_removed.is_empty());
-    let _again = add(&mut w, microsoft("owner@contoso.example"));
+    let again = add(&mut w, microsoft("owner@contoso.example"));
+    w.run_steps(3);
+    assert!(!w.state().microsoft_removed.is_empty(), "added but not signed in: the old grant may still be there");
+    signed_in(&mut w, again);
     w.run_steps(3);
     assert!(w.state().microsoft_removed.is_empty());
     assert!(w.query_by_label_contains("Microsoft keeps it").is_none());
@@ -266,7 +274,33 @@ fn an_account_added_again_takes_its_line_away_while_file_is_open() {
     let id = add(&mut w, microsoft("owner@contoso.example"));
     remove(&mut w, id);
     w.state_mut().ui.backstage = true;
-    let _again = add(&mut w, microsoft("owner@contoso.example"));
+    let again = add(&mut w, microsoft("owner@contoso.example"));
+    signed_in(&mut w, again);
     w.run_steps(3);
     assert!(w.state().microsoft_removed.is_empty(), "taken away whatever is on screen");
+}
+
+#[test]
+fn a_bare_user_name_alone_is_not_the_same_user() {
+    let mut w = testing::window("view.mail");
+    let mut one = microsoft("one@contoso.example");
+    one["username"] = json!("admin");
+    let mut two = microsoft("two@fabrikam.example");
+    two["username"] = json!("Admin");
+    let one = add(&mut w, one);
+    let two = add(&mut w, two);
+    signed_in(&mut w, two);
+    remove(&mut w, one);
+    assert_eq!(page(w.state()), Some(WORK_PAGE), "another directory's admin is another user");
+}
+
+#[test]
+fn a_user_name_that_is_an_address_matches_whatever_its_case() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    let mut alias = microsoft("alias@contoso.example");
+    alias["username"] = json!("Owner@Contoso.example");
+    let _kept = add(&mut w, alias);
+    remove(&mut w, id);
+    assert!(w.state().microsoft_removed.is_empty());
 }

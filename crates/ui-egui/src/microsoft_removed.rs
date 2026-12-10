@@ -8,7 +8,7 @@
 //! Nothing is opened, and no dialog either, unless the owner presses that button: a removal by
 //! a script or an agent only puts the line up. A grant another account in the mailbox still
 //! signs in with (the same user through the same application) is left alone: ending it there
-//! would sign that one out too. A line goes once such an account is in the mailbox again. More
+//! would sign that one out too. A line goes once such an account has signed in again. More
 //! than one removal waiting are offered one at a time, in the order they came, each grant once
 //! (a later removal of the same grant brings its line up to date). Only the owner's own press
 //! counts: a click the control channel sends does nothing.
@@ -59,31 +59,42 @@ impl MailApp {
         }
     }
 
-    /// Every frame, whatever is laid out: a line goes once an account signs in with its grant again.
+    /// Every frame, whatever is laid out: a line goes once an account has signed in with its
+    /// grant again (its tokens taken in), not when one is merely set up to.
     pub(crate) fn prune_microsoft_removed(&mut self) {
         if self.microsoft_removed.is_empty() {
             return;
         }
         let owed = std::mem::take(&mut self.microsoft_removed);
-        self.microsoft_removed = owed.into_iter().filter(|r| !self.signs_in_as_microsoft(&r.account, &r.client)).collect();
+        self.microsoft_removed = owed.into_iter().filter(|r| !self.microsoft_signed_in(&r.account, &r.client, true)).collect();
     }
 
     /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does, through the
     /// application `client` (an account's grant is its application's: another's is not ended).
     fn signs_in_as_microsoft(&self, a: &Account, client: &str) -> bool {
+        self.microsoft_signed_in(a, client, false)
+    }
+
+    /// [`Self::signs_in_as_microsoft`], and with `done` only an account whose sign-in has
+    /// completed in this window (its tokens taken in).
+    fn microsoft_signed_in(&self, a: &Account, client: &str, done: bool) -> bool {
         self.session.mailbox.accounts.iter().any(|b| {
             same_user(a, b)
                 && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft && self.effective_oauth(o.clone()).client_id == client)
+                && (!done || self.tokens.contains_key(&b.id) || self.graph_tokens.contains_key(&b.id))
         })
     }
 }
 
-/// Whether `a` and `b` sign in as the same user: the same address, or the same sign-in name.
+/// Whether `a` and `b` sign in as the same user: the same address, or the same sign-in name when
+/// that is an address (a bare name such as `admin` is anybody's in another directory), whatever
+/// the case.
 fn same_user(a: &Account, b: &Account) -> bool {
-    b.email.trim().eq_ignore_ascii_case(a.email.trim()) || b.login().eq_ignore_ascii_case(a.login())
+    let address = |x: &str, y: &str| x.contains('@') && x.eq_ignore_ascii_case(y);
+    address(a.email.trim(), b.email.trim()) || address(a.login(), b.login())
 }
 
-/// The line for the first removal owed, while no account signs in with its grant again.
+/// The line for the first removal owed, while no account has signed in with its grant again.
 pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui) {
     app.prune_microsoft_removed();
     let Some(removed) = app.microsoft_removed.first() else { return };
