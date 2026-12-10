@@ -797,6 +797,39 @@ fn a_file_mailbox_keeps_its_calendar_paperclips_when_attachment_bytes_are_releas
     assert_eq!(clips(&session.mailbox), [false, true, true]);
 }
 
+#[test]
+fn saving_an_oversized_invitation_from_an_old_index_learns_its_paperclip() {
+    let tmp = Temp::new("old-calendar-paperclip");
+    let path = tmp.file();
+    let mut mb = mailbox(2);
+    let id = *mb.messages.keys().next().unwrap();
+    let mut bytes = b"BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\n".to_vec();
+    bytes.resize(crate::session::MAX_CALENDAR_PART + 1, b'x');
+    let stored = stash(&path, &Digest::of(&bytes), &bytes).unwrap();
+    let m = mb.message_mut(id).unwrap();
+    m.server_attachments = None;
+    m.attachments_changed_here = None;
+    // An older index names the bytes on disk without saying whether they are a meeting part.
+    m.attachments = vec![Attachment { kept: Some(stored), ..Attachment::new("invite.ics", "text/calendar", Vec::new()) }];
+    save(&path, &mb).unwrap();
+
+    let mut session = session_without_bodies(&path);
+    session.load_for_display(id).unwrap();
+    let clip = |s: &Session| {
+        let m = s.mailbox.message(id).unwrap();
+        assert!(!m.attachments[0].is_loaded());
+        crate::columns::has_files(m)
+    };
+    assert!(clip(&session));
+    assert!(session.file_is_current());
+    session.run("mail.saveAttachment", &json!({"id": id, "index": 0})).unwrap();
+    assert!(!clip(&session));
+    assert!(!session.file_is_current());
+    session.run("file.save", &json!({})).unwrap();
+    clear_cache();
+    assert!(!clip(&session_without_bodies(&path)));
+}
+
 /// #575 review: a file removed from an invitation whose calendar part is on disk: what is left
 /// is the meeting's own calendar part, read to know it, so the paperclip goes.
 #[test]

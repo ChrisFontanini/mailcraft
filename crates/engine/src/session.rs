@@ -3013,6 +3013,23 @@ impl Session {
         }
     }
 
+    /// Read an attachment the owner opens or saves. Older mailbox indexes lack the meeting
+    /// classification, so remember it from this read without keeping the attachment in memory.
+    pub fn read_attachment(&mut self, id: Id, index: usize) -> Result<Arc<Vec<u8>>, CmdError> {
+        let bytes = self.content(id, Part::Attachment(index))?;
+        if let Some(m) = self.mailbox.message(id)
+            && m.attachments.get(index).is_some_and(|a| !a.is_loaded() && !a.meeting_when_kept && a.is_calendar())
+            && crate::columns::is_meeting_mail(&bytes)
+        {
+            let mut copy = m.clone();
+            copy.attachments[index].meeting_when_kept = true;
+            self.put_message(id, copy);
+            self.list_due();
+            self.dirty = true;
+        }
+        Ok(bytes)
+    }
+
     /// Message `m` with its header block in memory (HS), for what shows or writes its header
     /// whole: View Source, an export, a copy put elsewhere. A block that can't be read is
     /// unavailable: the message is as it is without it, with a line in the log.
