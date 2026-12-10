@@ -287,6 +287,7 @@ fn pending(a: &mut MailApp, account: Id) -> (mpsc::Sender<Result<Tokens, String>
         sync: false,
         browser: true,
         opening: a.session.openings(),
+        client: String::new(),
         rx,
         cancel: cancel.clone(),
     });

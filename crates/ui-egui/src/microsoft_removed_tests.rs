@@ -38,9 +38,13 @@ fn opened(w: &Window) -> Vec<String> {
         .collect()
 }
 
-/// The account has signed in: its tokens are taken in.
+/// The account has signed in: what the sign-in brought is taken in, as account setup does.
 fn signed_in(w: &mut Window, id: u64) {
-    w.state_mut().tokens.insert(id, Tokens { access: "a".into(), refresh: "r".into(), ..Default::default() });
+    signed_in_with(w, id, "a");
+}
+
+fn signed_in_with(w: &mut Window, id: u64, access: &str) {
+    w.state_mut().adopt_tokens(id, Tokens { access: access.into(), refresh: format!("{access}-r"), ..Default::default() });
 }
 
 fn page(app: &MailApp) -> Option<&'static str> {
@@ -333,7 +337,97 @@ fn tokens_from_before_the_application_changed_are_not_a_new_sign_in() {
     w.run_steps(3);
     assert_eq!(page(w.state()), Some(WORK_PAGE), "old tokens are not a sign-in through client-e");
     // Signed in again, through client-e now: the line goes.
-    w.state_mut().tokens.insert(alias, Tokens { access: "new".into(), refresh: "r2".into(), ..Default::default() });
+    signed_in_with(&mut w, alias, "new");
     w.run_steps(3);
+    assert!(w.state().microsoft_removed.is_empty());
+}
+
+#[test]
+fn tokens_held_or_a_failed_renewal_are_not_a_sign_in() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, id);
+    let again = add(&mut w, microsoft("owner@contoso.example"));
+    // Tokens held without a sign-in being seen (read back, say) say nothing of whose grant they are.
+    w.state_mut().tokens.insert(again, Tokens { access: "held".into(), refresh: "held-r".into(), ..Default::default() });
+    w.run_steps(3);
+    assert_eq!(page(w.state()), Some(WORK_PAGE), "held tokens are not a sign-in");
+    // A renewal that came to nothing clears the access token: still nobody signed in.
+    if let Some(t) = w.state_mut().tokens.get_mut(&again) {
+        t.access.clear();
+    }
+    w.run_steps(3);
+    assert_eq!(page(w.state()), Some(WORK_PAGE), "a failed renewal is not a sign-in");
+    signed_in(&mut w, again);
+    w.run_steps(3);
+    assert!(w.state().microsoft_removed.is_empty(), "a sign-in that came back is");
+}
+
+#[test]
+fn a_grant_from_the_application_before_is_not_ended_by_a_sign_in_through_the_new_one() {
+    let mut w = testing::window("view.mail");
+    w.state_mut().execute("ui.microsoftClientId", json!({"value": "client-d"})).unwrap();
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    signed_in(&mut w, id);
+    // This installation's application changes; the account's grant is still client-d's.
+    w.state_mut().execute("ui.microsoftClientId", json!({"value": "client-c"})).unwrap();
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+    // Added again and signed in through client-c: client-d's grant may still be there.
+    let again = add(&mut w, microsoft("owner@contoso.example"));
+    signed_in(&mut w, again);
+    w.run_steps(3);
+    assert_eq!(page(w.state()), Some(WORK_PAGE), "a client-c sign-in doesn't end client-d's grant");
+    // A configured alias through client-c doesn't either.
+    let mut alias = microsoft("alias@contoso.example");
+    alias["username"] = json!("owner@contoso.example");
+    let _alias = add(&mut w, alias);
+    w.run_steps(3);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+}
+
+/// A sign-in under way for `account`, through `client`, answered by what is sent.
+fn pending(w: &mut Window, account: u64, client: &str) -> std::sync::mpsc::Sender<Result<Tokens, String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app = w.state_mut();
+    let snapshot = app.session.mailbox.account(account).cloned();
+    app.signing_in = Some(crate::SigningIn {
+        graph: false,
+        favorites: false,
+        quiet: true,
+        account,
+        snapshot,
+        shared: None,
+        sync: false,
+        browser: false,
+        opening: app.session.openings(),
+        client: client.to_string(),
+        rx,
+        cancel: Default::default(),
+    });
+    tx
+}
+
+#[test]
+fn only_a_sign_in_that_came_back_through_the_same_application_takes_the_line_away() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, id);
+    let again = add(&mut w, microsoft("owner@contoso.example"));
+    // A renewal that came to nothing.
+    pending(&mut w, again, "").send(Err("the network is down".into())).unwrap();
+    w.state_mut().poll_sign_in();
+    w.run_steps(2);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+    // One that came back, through another application.
+    let tokens = Tokens { access: "x".into(), refresh: "x-r".into(), ..Default::default() };
+    pending(&mut w, again, "client-other").send(Ok(tokens.clone())).unwrap();
+    w.state_mut().poll_sign_in();
+    w.run_steps(2);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+    // Through the removed grant's application: the line goes.
+    pending(&mut w, again, "").send(Ok(tokens)).unwrap();
+    w.state_mut().poll_sign_in();
+    w.run_steps(2);
     assert!(w.state().microsoft_removed.is_empty());
 }

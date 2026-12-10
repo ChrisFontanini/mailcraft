@@ -7,14 +7,15 @@
 //!
 //! Nothing is opened, and no dialog either, unless the owner presses that button: a removal by
 //! a script or an agent only puts the line up. A grant another account in the mailbox still
-//! signs in with (the same user through the same application) is left alone: ending it there
-//! would sign that one out too. A line goes once such an account has signed in again. More
+//! signs in with (the same user, a grant of the same application) is left alone: ending it
+//! there would sign that one out too. A line goes once a sign-in for that user through that
+//! application has come back and been taken in; tokens merely held, or a renewal that came to
+//! nothing, leave it (shown too long is harmless; gone too soon is not). More
 //! than one removal waiting are offered one at a time, in the order they came, each grant once
 //! (a later removal of the same grant brings its line up to date). Only the owner's own press
 //! counts: a click the control channel sends does nothing.
 
 use egui::Ui;
-use mailcraft_model::sync::Tokens;
 use mailcraft_model::{Account, Directory, Id, OAuthProvider};
 
 use crate::MailApp;
@@ -29,8 +30,8 @@ pub(crate) const WORK_PAGE: &str = "https://myapplications.microsoft.com/";
 pub(crate) struct MicrosoftRemoved {
     pub(crate) page: &'static str,
     account: Account,
-    /// The application its grant is of (its own id, or this installation's when it named none),
-    /// as it was when the account was removed.
+    /// The application its grant is of: the one its last sign-in in this window went through,
+    /// or else the one it would sign in through when it was removed.
     client: String,
 }
 
@@ -39,7 +40,7 @@ impl MailApp {
     /// account in the mailbox signs in with, the line is put up, with the page for its kind.
     pub(crate) fn note_microsoft_removed(&mut self, gone: &Account) {
         let Some(oauth) = gone.oauth.as_ref().filter(|o| o.provider == OAuthProvider::Microsoft) else { return };
-        let client = self.effective_oauth(oauth.clone()).client_id;
+        let client = self.grant_client(gone);
         if gone.shared_of.is_some() || gone.archive_of.is_some() || self.signs_in_as_microsoft(gone, &client) {
             return;
         }
@@ -60,60 +61,40 @@ impl MailApp {
         }
     }
 
-    /// Every frame, whatever is laid out: a line goes once an account has signed in with its
-    /// grant again (its tokens taken in), not when one is merely set up to.
-    pub(crate) fn prune_microsoft_removed(&mut self) {
-        if self.microsoft_removed.is_empty() {
+    /// A sign-in for `account` came back and was taken in, through the application `client`:
+    /// that is the application its grant is of now, and the lines owed for that user and
+    /// application go (it has signed in with that grant again). Called for that event alone:
+    /// tokens read back, renewed in vain or merely set up for say nothing of whose grant they are.
+    pub(crate) fn microsoft_signed_in_with(&mut self, account: Id, client: String) {
+        let Some(a) =
+            self.session.mailbox.account(account).filter(|a| a.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft)).cloned()
+        else {
             return;
-        }
-        let owed = std::mem::take(&mut self.microsoft_removed);
-        self.microsoft_removed = owed.into_iter().filter(|r| !self.microsoft_signed_in(&r.account, &r.client, true)).collect();
+        };
+        self.microsoft_removed.retain(|r| !(same_user(&r.account, &a) && r.client == client));
+        // lean: one entry an account; dropped with the account.
+        self.signed_in_client.insert(account, client);
     }
 
-    /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does, through the
-    /// application `client` (an account's grant is its application's: another's is not ended).
+    /// The application `a`'s grant is of: the one its last sign-in went through, or else (none
+    /// seen in this window) the one it signs in through now.
+    fn grant_client(&self, a: &Account) -> String {
+        match self.signed_in_client.get(&a.id) {
+            Some(client) => client.clone(),
+            None => a.oauth.as_ref().map(|o| self.effective_oauth(o.clone()).client_id).unwrap_or_default(),
+        }
+    }
+
+    /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does, with a grant
+    /// of the application `client` (an account's grant is its application's: another's is not
+    /// ended).
     fn signs_in_as_microsoft(&self, a: &Account, client: &str) -> bool {
-        self.microsoft_signed_in(a, client, false)
+        self.session
+            .mailbox
+            .accounts
+            .iter()
+            .any(|b| same_user(a, b) && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft) && self.grant_client(b) == client)
     }
-
-    /// [`Self::signs_in_as_microsoft`], and with `done` only an account whose sign-in has
-    /// completed in this window (its tokens taken in).
-    fn microsoft_signed_in(&self, a: &Account, client: &str, done: bool) -> bool {
-        self.session.mailbox.accounts.iter().any(|b| {
-            same_user(a, b)
-                && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft && self.effective_oauth(o.clone()).client_id == client)
-                && (!done || self.signed_in_since_client_changed(b.id))
-        })
-    }
-
-    /// Whether account `id` holds tokens, other than those it held when this installation's
-    /// Microsoft application last changed (they are the old application's grant).
-    fn signed_in_since_client_changed(&self, id: Id) -> bool {
-        let before = self.microsoft_tokens_before.get(&id);
-        [self.tokens.get(&id), self.graph_tokens.get(&id)].into_iter().flatten().any(|t| before.is_none_or(|b| !b.contains(&fingerprint(t))))
-    }
-
-    /// This installation's Microsoft application is about to change: what is held now was
-    /// given to the one before.
-    pub(crate) fn note_microsoft_client_changed(&mut self) {
-        let held: Vec<(Id, u64)> = self.tokens.iter().chain(self.graph_tokens.iter()).map(|(id, t)| (*id, fingerprint(t))).collect();
-        for (id, print) in held {
-            // lean: one entry per token held at a change; bounded by the accounts and the changes.
-            let prints = self.microsoft_tokens_before.entry(id).or_default();
-            if !prints.contains(&print) {
-                prints.push(print);
-            }
-        }
-    }
-}
-
-/// Tokens told apart without keeping them: a hash of the access and refresh tokens, in memory
-/// only, never written or shown.
-fn fingerprint(t: &Tokens) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (t.access.as_str(), t.refresh.as_str()).hash(&mut h);
-    h.finish()
 }
 
 /// Whether `a` and `b` sign in as the same user: the same address, or the same sign-in name when
@@ -124,9 +105,8 @@ fn same_user(a: &Account, b: &Account) -> bool {
     address(a.email.trim(), b.email.trim()) || address(a.login(), b.login())
 }
 
-/// The line for the first removal owed, while no account has signed in with its grant again.
+/// The line for the first removal owed.
 pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui) {
-    app.prune_microsoft_removed();
     let Some(removed) = app.microsoft_removed.first() else { return };
     let page = removed.page;
     // The address as names are shown: format characters taken out, and capped.
