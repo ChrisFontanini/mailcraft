@@ -5632,6 +5632,7 @@ fn loaded_into(m: &mut Message, fetch: impl Fn(Part) -> Result<Arc<Vec<u8>>, Cmd
         if let Some(a) = m.attachments.get_mut(i) {
             a.data = bytes;
             a.kept = None;
+            a.meeting_when_kept = false;
         }
     }
     Ok(())
