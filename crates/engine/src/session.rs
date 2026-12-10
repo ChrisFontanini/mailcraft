@@ -3017,15 +3017,29 @@ impl Session {
     /// classification, so remember it from this read without keeping the attachment in memory.
     pub fn read_attachment(&mut self, id: Id, index: usize) -> Result<Arc<Vec<u8>>, CmdError> {
         let bytes = self.content(id, Part::Attachment(index))?;
-        if let Some(m) = self.mailbox.message(id)
-            && m.attachments.get(index).is_some_and(|a| !a.is_loaded() && !a.meeting_when_kept && a.is_calendar())
+        if let Some(old) = self.mailbox.messages.get(&id)
+            && let Some(reference) =
+                old.attachments.get(index).filter(|a| !a.is_loaded() && !a.meeting_when_kept && a.is_calendar()).and_then(|a| a.kept)
             && crate::columns::is_meeting_mail(&bytes)
         {
-            let mut copy = m.clone();
-            copy.attachments[index].meeting_when_kept = true;
-            self.put_message(id, copy);
-            self.list_due();
-            self.dirty = true;
+            let matches = |a: &Attachment| a.kept == Some(reference) && !a.is_loaded() && !a.meeting_when_kept && a.is_calendar();
+            let remember = |m: &Message| {
+                if !m.attachments.iter().any(matches) {
+                    return None;
+                }
+                let mut copy = m.clone();
+                for a in copy.attachments.iter_mut().filter(|a| matches(a)) {
+                    a.meeting_when_kept = true;
+                }
+                Some(copy)
+            };
+            let old = old.clone();
+            if let Some(copy) = remember(&old) {
+                self.put_message(id, copy);
+                self.revise_step_messages(id, &old, remember);
+                self.list_due();
+                self.dirty = true;
+            }
         }
         Ok(bytes)
     }
@@ -3438,7 +3452,7 @@ impl Session {
         let Some(old) = self.mailbox.messages.insert(id, new.clone()) else { return };
         #[cfg(not(target_arch = "wasm32"))]
         if in_steps {
-            self.lean_steps(id, &old, &new);
+            self.lean_steps(id, &old);
         }
         #[cfg(target_arch = "wasm32")]
         let _ = in_steps;
@@ -3450,50 +3464,48 @@ impl Session {
         }
     }
 
-    /// Message `id` was `old` and the budget let go of its content (`new`, which names it on
-    /// disk): the Undo and Redo steps let go of it too, so that what the budget let go of isn't
-    /// kept in memory by up to [`MAX_HISTORY`] steps on each side. A step that holds `old` itself
-    /// gets `new`; one that holds another version of it with content in memory (a step from
-    /// before a flag or a move, which copied the message) gets that version without what of
-    /// its content is on disk as it is ([`crate::store::evictable`]), and keeps it from the
-    /// sweep as a step's message that the mailbox doesn't have ([`Session::hold`]). Nothing a
-    /// step would put back changes but where its content is: an undo brings it in again when
-    /// it is wanted. Copies of the map that shared a chunk still share one.
+    /// The budget let go of message `id`'s content. Undo and Redo steps let go of it too, including
+    /// versions from before a flag or a move, wherever the same content is on disk.
     #[cfg(not(target_arch = "wasm32"))]
-    fn lean_steps(&mut self, id: Id, old: &Arc<Message>, new: &Arc<Message>) {
+    fn lean_steps(&mut self, id: Id, old: &Arc<Message>) {
+        let Some(path) = self.path.clone() else { return };
+        self.revise_step_messages(id, old, |m| if in_memory(m) == 0 { None } else { crate::store::evictable(&path, id, m) });
+    }
+
+    /// Carry a change to the storage or classification of content into Undo and Redo without
+    /// changing what the owner did. Steps that held `old` get the new live message. Each other
+    /// version is revised once and its new copy is held from sweeping. Shared chunks stay shared.
+    fn revise_step_messages(&mut self, id: Id, old: &Arc<Message>, mut revise: impl FnMut(&Message) -> Option<Message>) {
         if self.history.is_empty() && self.redo.is_empty() {
             return;
         }
-        let Some(path) = self.path.clone() else { return };
+        let Some(new) = self.mailbox.messages.get(&id) else { return };
         let mut done = mailcraft_model::messages::Replaced::default();
-        // Each version found in a step, as it was and as it is without its content.
+        // Each version found in a step, before and after this change.
         let mut made: Vec<(Arc<Message>, Arc<Message>)> = vec![(old.clone(), new.clone())];
         let live = &self.mailbox.messages;
-        // `theirs` without its content: the one made already for that version, else one made now.
-        // (One with nothing to let go of is noted as its own, and not looked at again.)
-        let mut lean_of = |theirs: &Arc<Message>| -> Arc<Message> {
-            if let Some((_, lean)) = made.iter().find(|(was, _)| Arc::ptr_eq(was, theirs)) {
-                return lean.clone();
+        let mut revised = |theirs: &Arc<Message>| -> Arc<Message> {
+            if let Some((_, updated)) = made.iter().find(|(was, _)| Arc::ptr_eq(was, theirs)) {
+                return updated.clone();
             }
-            let lean = if in_memory(theirs) == 0 { None } else { crate::store::evictable(&path, id, theirs) };
-            let lean = lean.map_or_else(|| theirs.clone(), Arc::new);
-            made.push((theirs.clone(), lean.clone()));
-            lean
+            let updated = revise(theirs).map_or_else(|| theirs.clone(), Arc::new);
+            made.push((theirs.clone(), updated.clone()));
+            updated
         };
         for step in self.history.iter_mut().chain(self.redo.iter_mut()) {
             if let Some(theirs) = step.mailbox.messages.get(&id).cloned() {
-                let lean = lean_of(&theirs);
-                if !Arc::ptr_eq(&lean, &theirs) {
-                    step.mailbox.messages.put_in_place_of(id, &theirs, &lean, live, &mut done);
+                let updated = revised(&theirs);
+                if !Arc::ptr_eq(&updated, &theirs) {
+                    step.mailbox.messages.put_in_place_of(id, &theirs, &updated, live, &mut done);
                 }
             }
             // What a step noted of a Microsoft, EWS or JMAP account's message, as it was right
             // after the step, holds its content too.
             if let Some(theirs) = step.touched.message_mut(id) {
-                *theirs = lean_of(theirs);
+                *theirs = revised(theirs);
             }
         }
-        self.hold(made.iter().skip(1).filter(|(was, lean)| !Arc::ptr_eq(was, lean)).map(|(_, lean)| lean));
+        self.hold(made.iter().skip(1).filter(|(was, updated)| !Arc::ptr_eq(was, updated)).map(|(_, updated)| updated));
     }
 
     /// Mail set aside with a folder its server no longer lists

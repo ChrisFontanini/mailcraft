@@ -797,22 +797,27 @@ fn a_file_mailbox_keeps_its_calendar_paperclips_when_attachment_bytes_are_releas
     assert_eq!(clips(&session.mailbox), [false, true, true]);
 }
 
-#[test]
-fn saving_an_oversized_invitation_from_an_old_index_learns_its_paperclip() {
-    let tmp = Temp::new("old-calendar-paperclip");
-    let path = tmp.file();
+/// A mailbox whose index names an oversized invitation on disk without classifying it.
+fn old_index_invitation(path: &Path) -> Id {
     let mut mb = mailbox(2);
     let id = *mb.messages.keys().next().unwrap();
     let mut bytes = b"BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\n".to_vec();
     bytes.resize(crate::session::MAX_CALENDAR_PART + 1, b'x');
-    let stored = stash(&path, &Digest::of(&bytes), &bytes).unwrap();
+    let stored = stash(path, &Digest::of(&bytes), &bytes).unwrap();
     let m = mb.message_mut(id).unwrap();
     m.server_attachments = None;
     m.attachments_changed_here = None;
     // An older index names the bytes on disk without saying whether they are a meeting part.
     m.attachments = vec![Attachment { kept: Some(stored), ..Attachment::new("invite.ics", "text/calendar", Vec::new()) }];
-    save(&path, &mb).unwrap();
+    save(path, &mb).unwrap();
+    id
+}
 
+#[test]
+fn saving_an_oversized_invitation_from_an_old_index_learns_its_paperclip() {
+    let tmp = Temp::new("old-calendar-paperclip");
+    let path = tmp.file();
+    let id = old_index_invitation(&path);
     let mut session = session_without_bodies(&path);
     session.load_for_display(id).unwrap();
     let clip = |s: &Session| {
@@ -828,6 +833,29 @@ fn saving_an_oversized_invitation_from_an_old_index_learns_its_paperclip() {
     session.run("file.save", &json!({})).unwrap();
     clear_cache();
     assert!(!clip(&session_without_bodies(&path)));
+}
+
+#[test]
+fn undo_and_redo_of_a_flag_keep_the_learned_invitation_classification() {
+    use mailcraft_model::FlagStatus;
+
+    let tmp = Temp::new("undo-calendar-paperclip");
+    let path = tmp.file();
+    let id = old_index_invitation(&path);
+    let mut session = session_without_bodies(&path);
+    let state = |s: &Session| {
+        let m = s.mailbox.message(id).unwrap();
+        assert!(!m.attachments[0].is_loaded());
+        (m.flag, crate::columns::has_files(m))
+    };
+    assert_eq!(state(&session), (FlagStatus::None, true));
+    session.run("mail.toggleFlag", &json!({"id": id})).unwrap();
+    session.run("mail.saveAttachment", &json!({"id": id, "index": 0})).unwrap();
+    assert_eq!(state(&session), (FlagStatus::Flagged, false));
+    session.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(state(&session), (FlagStatus::None, false));
+    session.run("edit.redo", &json!({})).unwrap();
+    assert_eq!(state(&session), (FlagStatus::Flagged, false));
 }
 
 /// #575 review: a file removed from an invitation whose calendar part is on disk: what is left
