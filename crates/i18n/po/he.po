@@ -10279,8 +10279,8 @@ msgstr "MailCraft עדיין אינו תומך ב־POP. יש להשתמש במק
 #. interface
 #: crates/ui-egui/src/microsoft_removed.rs
 #, fuzzy
-msgid "MailCraft has forgotten this account's sign-in on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
-msgstr "MailCraft שכחה את הכניסה של חשבון זה במחשב הזה. Microsoft שומרת אותה עד שתפוג; כדי לסיים אותה עכשיו, הסירו את הגישה של MailCraft בדף של Microsoft."
+msgid "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+msgstr "MailCraft שכחה את הכניסה של {address} במחשב הזה. Microsoft שומרת אותה עד שתפוג; כדי לסיים אותה עכשיו, הסירו את הגישה של MailCraft בדף של Microsoft."
 
 #. what a command says
 #: crates/engine/src/cmd/rules.rs

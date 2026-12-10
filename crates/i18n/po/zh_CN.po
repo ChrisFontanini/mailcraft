@@ -10255,8 +10255,8 @@ msgstr "MailCraft 尚不支持 POP。请改用服务提供商的 IMAP 服务器�
 #. interface
 #: crates/ui-egui/src/microsoft_removed.rs
 #, fuzzy
-msgid "MailCraft has forgotten this account's sign-in on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
-msgstr "MailCraft 已在此计算机上忘记此帐户的登录。Microsoft 会保留它直到过期；如需立即结束，请在 Microsoft 的页面上移除 MailCraft 的访问权限。"
+msgid "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+msgstr "MailCraft 已在此计算机上忘记 {address} 的登录。Microsoft 会保留它直到过期；如需立即结束，请在 Microsoft 的页面上移除 MailCraft 的访问权限。"
 
 #. what a command says
 #: crates/engine/src/cmd/rules.rs

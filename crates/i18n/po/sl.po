@@ -10324,8 +10324,8 @@ msgstr "MailCraft še ne podpira POP. Namesto tega uporabite ponudnikov strežni
 #. interface
 #: crates/ui-egui/src/microsoft_removed.rs
 #, fuzzy
-msgid "MailCraft has forgotten this account's sign-in on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
-msgstr "MailCraft je pozabil prijavo tega računa v tem računalniku. Microsoft jo hrani, dokler ne poteče; če jo želite končati zdaj, odstranite dostop programa MailCraft na Microsoftovi strani."
+msgid "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+msgstr "MailCraft je pozabil prijavo za {address} v tem računalniku. Microsoft jo hrani, dokler ne poteče; če jo želite končati zdaj, odstranite dostop programa MailCraft na Microsoftovi strani."
 
 #. what a command says
 #: crates/engine/src/cmd/rules.rs

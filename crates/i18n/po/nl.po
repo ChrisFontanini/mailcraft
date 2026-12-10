@@ -9949,8 +9949,8 @@ msgstr "MailCraft ondersteunt POP nog niet. Gebruik in plaats daarvan de IMAP-se
 #. interface
 #: crates/ui-egui/src/microsoft_removed.rs
 #, fuzzy
-msgid "MailCraft has forgotten this account's sign-in on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
-msgstr "MailCraft is de aanmelding van dit account op deze computer vergeten. Microsoft bewaart die tot ze verloopt; om ze nu te beëindigen, trekt u de toegang van MailCraft in op de pagina van Microsoft."
+msgid "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+msgstr "MailCraft is de aanmelding van {address} op deze computer vergeten. Microsoft bewaart die tot ze verloopt; om ze nu te beëindigen, trekt u de toegang van MailCraft in op de pagina van Microsoft."
 
 #. what a command says
 #: crates/engine/src/cmd/rules.rs

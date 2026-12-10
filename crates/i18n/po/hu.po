@@ -10261,8 +10261,8 @@ msgstr "MailCraft még nem támogatja a POP-t. Használja a szolgáltató IMAP s
 #. interface
 #: crates/ui-egui/src/microsoft_removed.rs
 #, fuzzy
-msgid "MailCraft has forgotten this account's sign-in on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
-msgstr "A MailCraft elfelejtette ennek a fióknak a bejelentkezését ezen a számítógépen. A Microsoft megtartja, amíg le nem jár; ha most szeretné megszüntetni, vonja vissza a MailCraft hozzáférését a Microsoft oldalán."
+msgid "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+msgstr "A MailCraft elfelejtette {address} bejelentkezését ezen a számítógépen. A Microsoft megtartja, amíg le nem jár; ha most szeretné megszüntetni, vonja vissza a MailCraft hozzáférését a Microsoft oldalán."
 
 #. what a command says
 #: crates/engine/src/cmd/rules.rs

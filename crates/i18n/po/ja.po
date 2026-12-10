@@ -10258,8 +10258,8 @@ msgstr "MailCraft はまだ POP に対応していません。代わりにプロ
 #. interface
 #: crates/ui-egui/src/microsoft_removed.rs
 #, fuzzy
-msgid "MailCraft has forgotten this account's sign-in on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
-msgstr "MailCraft はこのコンピューター上のこのアカウントのサインインを消去しました。Microsoft では有効期限が切れるまで残ります。今すぐ終了するには、Microsoft のページで MailCraft のアクセスを削除してください。"
+msgid "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+msgstr "MailCraft はこのコンピューター上の {address} のサインインを消去しました。Microsoft では有効期限が切れるまで残ります。今すぐ終了するには、Microsoft のページで MailCraft のアクセスを削除してください。"
 
 #. what a command says
 #: crates/engine/src/cmd/rules.rs

@@ -195,3 +195,17 @@ fn another_application_signing_in_as_the_same_user_does_not_hide_the_offer() {
     w.run_steps(2);
     assert_eq!(page(w.state()), Some(WORK_PAGE));
 }
+
+#[test]
+fn each_line_names_its_own_address_in_turn() {
+    let mut w = testing::window("view.mail");
+    let first = add(&mut w, microsoft("someone@outlook.com"));
+    let second = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, first);
+    remove(&mut w, second);
+    assert!(w.query_by_label_contains("sign-in of someone@outlook.com").is_some(), "the first removed is named first");
+    assert!(w.query_by_label_contains("owner@contoso.example on this computer").is_none());
+    w.get_by_label("OK").click();
+    w.run_steps(3);
+    assert!(w.query_by_label_contains("sign-in of owner@contoso.example").is_some(), "then the second");
+}

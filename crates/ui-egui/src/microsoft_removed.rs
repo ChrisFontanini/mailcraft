@@ -78,12 +78,17 @@ pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui) {
     app.microsoft_removed = owed.into_iter().filter(|r| !app.signs_in_as_microsoft(&r.account, &r.client)).collect();
     let Some(removed) = app.microsoft_removed.first() else { return };
     let page = removed.page;
-    let said = tl!(
-        "MailCraft has forgotten this account's sign-in on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+    // The address as names are shown: format characters taken out, and capped.
+    let address = mailcraft_names::shown(&removed.account.email, 254);
+    let said = crate::i18n::fmt(
+        tl!(
+            "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+        ),
+        &[("address", &address)],
     );
     let ctx = ui.ctx().clone();
     let buttons = [("microsoftRemovedOpen", tl!("Open Microsoft's page"), true), ("microsoftRemovedOk", tl!("OK"), false)];
-    crate::updates::bar(app, ui, "microsoft_removed", said, &buttons, |app, key| {
+    crate::updates::bar(app, ui, "microsoft_removed", &said, &buttons, |app, key| {
         if key == "microsoftRemovedOpen" {
             // Through the frame's links, which the host checks and opens (`browser.rs`).
             ctx.open_url(egui::OpenUrl::new_tab(page));
