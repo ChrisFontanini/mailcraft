@@ -39,7 +39,7 @@ fn opened(w: &Window) -> Vec<String> {
 }
 
 fn page(app: &MailApp) -> Option<&'static str> {
-    app.microsoft_removed.as_ref().map(|r| r.page)
+    app.microsoft_removed.first().map(|r| r.page)
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn the_button_opens_the_page_and_puts_the_line_away() {
     w.step();
     assert_eq!(opened(&w), vec![WORK_PAGE.to_string()]);
     w.run_steps(2);
-    assert!(w.state().microsoft_removed.is_none());
+    assert!(w.state().microsoft_removed.is_empty());
     assert!(w.query_by_label_contains("Microsoft keeps it").is_none());
 }
 
@@ -74,7 +74,7 @@ fn ok_puts_the_line_away_and_opens_nothing() {
     w.get_by_label("OK").click();
     w.step();
     assert!(opened(&w).is_empty());
-    assert!(w.state().microsoft_removed.is_none());
+    assert!(w.state().microsoft_removed.is_empty());
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn google_and_password_accounts_say_nothing_of_microsoft() {
     );
     remove(&mut w, google);
     remove(&mut w, imap);
-    assert!(w.state().microsoft_removed.is_none());
+    assert!(w.state().microsoft_removed.is_empty());
     assert!(w.query_by_label_contains("Microsoft keeps it").is_none());
 }
 
@@ -125,7 +125,7 @@ fn a_sign_in_another_account_still_uses_is_not_offered_for_removal() {
     alias["username"] = json!("owner@contoso.example");
     let _kept = add(&mut w, alias);
     remove(&mut w, id);
-    assert!(w.state().microsoft_removed.is_none());
+    assert!(w.state().microsoft_removed.is_empty());
 }
 
 #[test]
@@ -133,10 +133,10 @@ fn the_line_goes_when_the_account_is_added_again() {
     let mut w = testing::window("view.mail");
     let id = add(&mut w, microsoft("owner@contoso.example"));
     remove(&mut w, id);
-    assert!(w.state().microsoft_removed.is_some());
+    assert!(!w.state().microsoft_removed.is_empty());
     let _again = add(&mut w, microsoft("owner@contoso.example"));
     w.run_steps(3);
-    assert!(w.state().microsoft_removed.is_none());
+    assert!(w.state().microsoft_removed.is_empty());
     assert!(w.query_by_label_contains("Microsoft keeps it").is_none());
 }
 
@@ -145,5 +145,53 @@ fn a_graph_account_is_offered_the_page_too() {
     let mut w = testing::window("view.mail");
     let id = add(&mut w, json!({"email": "owner@contoso.example", "kind": "microsoft"}));
     remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+}
+
+#[test]
+fn two_removals_are_each_offered_in_turn() {
+    let mut w = testing::window("view.mail");
+    let personal = add(&mut w, microsoft("someone@outlook.com"));
+    let work = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, personal);
+    remove(&mut w, work);
+    assert_eq!(page(w.state()), Some(PERSONAL_PAGE), "the first is shown first");
+    w.get_by_label("Open Microsoft's page").click();
+    w.step();
+    assert_eq!(opened(&w), vec![PERSONAL_PAGE.to_string()]);
+    w.run_steps(2);
+    assert_eq!(page(w.state()), Some(WORK_PAGE), "the second is still owed");
+    w.get_by_label("OK").click();
+    w.run_steps(2);
+    assert!(w.state().microsoft_removed.is_empty());
+}
+
+#[test]
+fn the_same_sign_in_is_offered_once() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    let gone = w.state().session.mailbox.account(id).unwrap().clone();
+    remove(&mut w, id);
+    w.state_mut().note_microsoft_removed(&gone);
+    assert_eq!(w.state().microsoft_removed.len(), 1);
+}
+
+#[test]
+fn another_application_signing_in_as_the_same_user_does_not_hide_the_offer() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    // The same user, through another application registration: a grant of its own.
+    let mut other = microsoft("owner@contoso.example");
+    other["clientId"] = json!("00000000-0000-0000-0000-00000000abcd");
+    other["email"] = json!("alias@contoso.example");
+    other["username"] = json!("owner@contoso.example");
+    let _kept = add(&mut w, other.clone());
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+    // Nor does adding it again so.
+    other["email"] = json!("owner@contoso.example");
+    other["username"] = json!("");
+    let _again = add(&mut w, other);
+    w.run_steps(2);
     assert_eq!(page(w.state()), Some(WORK_PAGE));
 }

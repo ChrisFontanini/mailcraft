@@ -2179,9 +2179,9 @@ pub struct MailApp {
     revoking_sign_ins: Vec<google_revoke::CalledOff>,
     /// A sign-in could not be revoked at Google: the message box that says so is owed.
     google_not_revoked: bool,
-    /// A removed account's Microsoft sign-in, which Microsoft keeps: the line that offers its
-    /// page is owed ([`microsoft_removed`], #2633).
-    microsoft_removed: Option<microsoft_removed::MicrosoftRemoved>,
+    /// Removed accounts' Microsoft sign-ins, which Microsoft keeps: the lines that offer their
+    /// page are owed, first one first ([`microsoft_removed`], #2633).
+    microsoft_removed: Vec<microsoft_removed::MicrosoftRemoved>,
     /// How long each Encrypted message has been on screen, as (since, last seen) in milliseconds
     /// and the frame it was last seen in: one is opened only after it has stayed (#30 part 6).
     decrypt_dwell: std::collections::HashMap<Id, (f64, f64, u64)>,
@@ -2567,7 +2567,7 @@ impl MailApp {
             revoking: Vec::new(),
             revoking_sign_ins: Vec::new(),
             google_not_revoked: false,
-            microsoft_removed: None,
+            microsoft_removed: Vec::new(),
             decrypting: Default::default(),
             decrypt_dwell: Default::default(),
             owner_chose: Vec::new(),

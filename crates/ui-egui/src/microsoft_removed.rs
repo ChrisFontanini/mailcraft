@@ -7,8 +7,9 @@
 //!
 //! Nothing is opened, and no dialog either, unless the owner presses that button: a removal by
 //! a script or an agent only puts the line up. A grant another account in the mailbox still
-//! signs in with is left alone (ending it there would sign that one out too), and the line goes
-//! once an account that signs in as that user is in the mailbox again.
+//! signs in with (the same user through the same application) is left alone: ending it there
+//! would sign that one out too. A line goes once such an account is in the mailbox again. More
+//! than one removal waiting are offered one at a time, in the order they came, each once.
 
 use egui::Ui;
 use mailcraft_model::{Account, Directory, OAuthProvider};
@@ -25,6 +26,9 @@ pub(crate) const WORK_PAGE: &str = "https://myapplications.microsoft.com/";
 pub(crate) struct MicrosoftRemoved {
     pub(crate) page: &'static str,
     account: Account,
+    /// The application its grant is of (its own id, or this installation's when it named none),
+    /// as it was when the account was removed.
+    client: String,
 }
 
 impl MailApp {
@@ -32,7 +36,13 @@ impl MailApp {
     /// account in the mailbox signs in with, the line is put up, with the page for its kind.
     pub(crate) fn note_microsoft_removed(&mut self, gone: &Account) {
         let Some(oauth) = gone.oauth.as_ref().filter(|o| o.provider == OAuthProvider::Microsoft) else { return };
-        if gone.shared_of.is_some() || gone.archive_of.is_some() || self.signs_in_as_microsoft(gone) {
+        let client = self.effective_oauth(oauth.clone()).client_id;
+        let owed = |r: &MicrosoftRemoved| same_user(&r.account, gone) && r.client == client;
+        if gone.shared_of.is_some()
+            || gone.archive_of.is_some()
+            || self.signs_in_as_microsoft(gone, &client)
+            || self.microsoft_removed.iter().any(owed)
+        {
             return;
         }
         // The directory the sign-in named is believed first; then the settings and the address.
@@ -43,23 +53,30 @@ impl MailApp {
             _ => oauth.is_personal(&gone.email),
         };
         let page = if personal { PERSONAL_PAGE } else { WORK_PAGE };
-        self.microsoft_removed = Some(MicrosoftRemoved { page, account: gone.clone() });
+        // lean: grows by one a removal; bounded by the accounts the owner removes before reading.
+        self.microsoft_removed.push(MicrosoftRemoved { page, account: gone.clone(), client });
     }
 
-    /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does.
-    fn signs_in_as_microsoft(&self, a: &Account) -> bool {
-        let same_user = |b: &Account| b.email.trim().eq_ignore_ascii_case(a.email.trim()) || b.login().eq_ignore_ascii_case(a.login());
-        self.session.mailbox.accounts.iter().any(|b| same_user(b) && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft))
+    /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does, through the
+    /// application `client` (an account's grant is its application's: another's is not ended).
+    fn signs_in_as_microsoft(&self, a: &Account, client: &str) -> bool {
+        self.session.mailbox.accounts.iter().any(|b| {
+            same_user(a, b)
+                && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft && self.effective_oauth(o.clone()).client_id == client)
+        })
     }
 }
 
-/// The line, while it is owed and no account signs in as the removed one's user again.
+/// Whether `a` and `b` sign in as the same user: the same address, or the same sign-in name.
+fn same_user(a: &Account, b: &Account) -> bool {
+    b.email.trim().eq_ignore_ascii_case(a.email.trim()) || b.login().eq_ignore_ascii_case(a.login())
+}
+
+/// The line for the first removal owed, while no account signs in with its grant again.
 pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui) {
-    let Some(removed) = app.microsoft_removed.as_ref() else { return };
-    if app.signs_in_as_microsoft(&removed.account) {
-        app.microsoft_removed = None;
-        return;
-    }
+    let owed = std::mem::take(&mut app.microsoft_removed);
+    app.microsoft_removed = owed.into_iter().filter(|r| !app.signs_in_as_microsoft(&r.account, &r.client)).collect();
+    let Some(removed) = app.microsoft_removed.first() else { return };
     let page = removed.page;
     let said = tl!(
         "MailCraft has forgotten this account's sign-in on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
@@ -71,7 +88,10 @@ pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui) {
             // Through the frame's links, which the host checks and opens (`browser.rs`).
             ctx.open_url(egui::OpenUrl::new_tab(page));
         }
-        app.microsoft_removed = None;
+        // Only the line that was shown goes; the next one owed comes up.
+        if !app.microsoft_removed.is_empty() {
+            app.microsoft_removed.remove(0);
+        }
     });
 }
 
