@@ -146,7 +146,7 @@ fn the_same_token_in_memory_and_in_the_store_is_revoked_once() {
     let id = add(&mut a, "one@example.org", true);
     a.adopt_tokens(id, tokens("one@example.org", "revoke-test-refresh-1"));
     a.execute("account.remove", json!({"id": id})).unwrap();
-    assert_eq!(sent.lock().unwrap().len(), 2);
+    assert_eq!(*sent.lock().unwrap(), both("revoke-test-refresh-1"));
 }
 
 #[test]
@@ -448,7 +448,7 @@ fn an_access_token_sent_with_the_refresh_token_the_cache_holds_needs_no_check() 
     let key = MailApp::secret_key("refresh", a.session.mailbox.account(id).unwrap());
     a.secret_cache.insert(key, "revoke-test-cached".into());
     a.execute("account.remove", json!({"id": id})).unwrap();
-    assert_eq!(sent.lock().unwrap().len(), 2);
+    assert_eq!(*sent.lock().unwrap(), vec!["revoke-test-cached".to_string(), "revoke-test-mem-access".to_string()]);
     a.poll_revoking();
     assert!(!said(&a).contains("Third-party connections"), "{}", said(&a));
 }
