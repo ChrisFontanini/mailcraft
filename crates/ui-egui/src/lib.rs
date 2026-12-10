@@ -242,6 +242,7 @@ pub mod mail_view;
 mod meeting_dialogs;
 pub mod menubar;
 mod merge_contacts;
+mod microsoft_removed;
 #[cfg(test)]
 mod module_foot_tests;
 pub mod motion;
@@ -497,7 +498,7 @@ pub struct Services {
     /// wait. The tokens, or why there are none, arrive through the channel and the host wakes the
     /// UI. Absent in the browser.
     pub sign_in: Option<Box<dyn Fn(SignInRequest) -> Receiver<Result<Tokens, String>>>>,
-    /// Desktop: revoke a Google refresh token at Google (RFC 7009) on a background thread, for a
+    /// Desktop: revoke a Google refresh or access token at Google (RFC 7009) on a background thread, for a
     /// removed account. The token is given by value, for that one call; `true` comes back once
     /// the grant is gone at Google (or was), `false` for any other end. Absent in the browser.
     pub revoke_google: Option<Box<dyn Fn(String) -> Receiver<bool>>>,
@@ -1104,6 +1105,8 @@ struct SigningIn {
     /// The mailbox opening it was started under ([`Session::openings`]): an answer that comes
     /// after another mailbox took its place is thrown away.
     opening: u64,
+    /// The application it went through (the effective client id; not a secret).
+    client: String,
     rx: Receiver<Result<Tokens, String>>,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -2216,6 +2219,14 @@ pub struct MailApp {
     revoking_sign_ins: Vec<google_revoke::CalledOff>,
     /// A sign-in could not be revoked at Google: the message box that says so is owed.
     google_not_revoked: bool,
+    /// Removed accounts' Microsoft sign-ins, which Microsoft keeps: the lines that offer their
+    /// page are owed, first one first ([`microsoft_removed`], #2633).
+    microsoft_removed: Vec<microsoft_removed::MicrosoftRemoved>,
+    /// The application and kind of account each account's last sign-in in this window went
+    /// through (ids, not secrets): whose grant its tokens are ([`microsoft_removed`]).
+    signed_in_grant: std::collections::HashMap<Id, microsoft_removed::Grant>,
+    /// The application the sign-in for an account being set up went through.
+    setup_client: Option<String>,
     /// How long each Encrypted message has been on screen, as (since, last seen) in milliseconds
     /// and the frame it was last seen in: one is opened only after it has stayed (#30 part 6).
     decrypt_dwell: std::collections::HashMap<Id, (f64, f64, u64)>,
@@ -2606,6 +2617,9 @@ impl MailApp {
             revoking: Vec::new(),
             revoking_sign_ins: Vec::new(),
             google_not_revoked: false,
+            microsoft_removed: Vec::new(),
+            signed_in_grant: Default::default(),
+            setup_client: None,
             decrypting: Default::default(),
             decrypt_dwell: Default::default(),
             owner_chose: Vec::new(),
@@ -3373,7 +3387,11 @@ impl MailApp {
         if let (Ok(_), Some(gone)) = (&r, leaving) {
             let account = gone.id;
             // The Google grants it holds in memory are taken before anything is forgotten (#2196).
-            let held = self.google_grants_held(&gone);
+            let (held, access_alone) = self.google_grants_held(&gone);
+            // A Microsoft sign-in can't be ended from here: the owner is offered Microsoft's page
+            // (decided while the tokens, which name the directory, are still known; #2633).
+            self.note_microsoft_removed(&gone);
+            self.signed_in_grant.remove(&account);
             // A late OAuth response must never restore tokens for a removed account.
             self.cancel_pending_sign_in(account);
             // What the window keeps for it (the command took what came from its server).
@@ -3394,7 +3412,10 @@ impl MailApp {
             // Then the one the credential store holds, read just before it is deleted; all are
             // sent to be revoked, and the removal goes on whatever comes of that (#2196).
             let (stored, unattributed) = self.google_grants_stored(&gone, &held);
-            self.revoke_google_grants(held.into_iter().chain(stored).collect(), unattributed);
+            // (An access token alone proves nothing when Google answers it is gone: the owner is
+            // told to check, unless the store gave a refresh token to send with it.)
+            let unsure = unattributed || (access_alone && stored.is_empty());
+            self.revoke_google_grants(held.into_iter().chain(stored).collect(), unsure);
             self.forget_account_secrets(&gone);
         }
         // A calendar and contacts server changed or gone: what was kept for the old one is not
@@ -4652,9 +4673,10 @@ impl MailApp {
             sync,
         };
         let snapshot = self.session.mailbox.account(account).cloned();
+        let client = request.oauth.client_id.clone();
         let rx = sign_in(request);
         let opening = self.session.openings();
-        self.signing_in = Some(SigningIn { graph, favorites, quiet, account, snapshot, shared, sync, browser, opening, rx, cancel });
+        self.signing_in = Some(SigningIn { graph, favorites, quiet, account, snapshot, shared, sync, browser, opening, client, rx, cancel });
         self.session.sync_status = waiting.to_string();
         Ok(())
     }
@@ -4663,6 +4685,7 @@ impl MailApp {
     /// answer is picked up with [`take_setup_sign_in`](Self::take_setup_sign_in).
     pub(crate) fn begin_setup_sign_in(&mut self, oauth: mailcraft_model::OAuth, email: &str, mail_only: bool) -> Result<(), String> {
         self.setup_sign_in = None;
+        self.setup_client = None;
         self.mail_only_next = mail_only;
         // A Microsoft account is kept in step through Graph (R3): its sign-in is for Graph, with
         // its mail, rather than for IMAP and SMTP. (Unless the owner asked for mail only: that
@@ -4679,6 +4702,7 @@ impl MailApp {
     /// Account setup: the account exists now; keep what signing in brought back for it.
     pub(crate) fn adopt_tokens(&mut self, account: Id, tokens: Tokens) {
         let Some(saved) = self.session.mailbox.account(account) else { return };
+        let saved_client = saved.oauth.clone().map(|o| self.effective_oauth(o).client_id).unwrap_or_default();
         // A newly authorized Google account must identify its owner. A refresh grant which
         // legitimately omits identity is handled by poll_sign_in, not by account setup.
         if saved.oauth.as_ref().is_some_and(|o| o.provider == mailcraft_model::OAuthProvider::Google) && tokens.email.trim().is_empty() {
@@ -4704,7 +4728,15 @@ impl MailApp {
         }
         self.remember("refresh", account, &tokens.refresh);
         self.note_directory(account, &tokens.tenant);
+        let tenant = tokens.tenant.clone();
         self.tokens.insert(account, tokens);
+        // The application its setup sign-in went through (#2633); without one seen, the one it
+        // signs in through now.
+        let client = match self.setup_client.take() {
+            Some(client) => client,
+            None => saved_client,
+        };
+        self.microsoft_signed_in_with(account, client, &tenant);
     }
 
     /// Whether tokens that came back for `account`, an account that exists, are somebody
@@ -5177,6 +5209,8 @@ impl MailApp {
             self.sync_after_secrets.clear();
             self.tokens.clear();
             self.graph_tokens.clear();
+            // (Whose grant each account's sign-in was: another mailbox may reuse the ids.)
+            self.signed_in_grant.clear();
             self.jmap_refused.clear();
             // (Typed for the old mailbox's accounts, whose ids another mailbox may reuse.)
             self.client_secrets.clear();
@@ -5720,6 +5754,7 @@ impl MailApp {
         let (for_shared, for_sync) = (waiting.shared, waiting.sync);
         let started_under = waiting.opening;
         let on_the_page = waiting.browser;
+        let client = waiting.client.clone();
         self.signing_in = None;
         // Another mailbox took the place of the one it was for: its accounts are other accounts,
         // whatever their ids, and this answer is nobody's.
@@ -5740,6 +5775,7 @@ impl MailApp {
             // For an account that is being set up: its dialog takes it from here.
             self.session.sync_status.clear();
             self.setup_sign_in = Some(answer);
+            self.setup_client = Some(client);
             return;
         }
         // A removed or changed credential identity cannot take a late response, even if an ID
@@ -5753,6 +5789,13 @@ impl MailApp {
         // Signed in on the page: what it now covers may let the automatic replies be read.
         if on_the_page && answer.is_ok() {
             self.auto_replies_signed_in_on_page(account);
+        }
+        // A sign-in that came back for this account, through `client`: whose grant it holds now
+        // (#2633). (Every answer that is the account's own is taken in below, whichever kind.)
+        if let Ok(tokens) = &answer
+            && !self.signed_in_as_other(account, tokens)
+        {
+            self.microsoft_signed_in_with(account, client, &tokens.tenant);
         }
         // The one page for an older sign-in: everything that waited for it goes on now (a shared
         // mailbox that was to be read is read), or why not is said.
@@ -7157,6 +7200,7 @@ impl MailApp {
             // The question about checking for new versions, at the first starts: above the status bar.
             updates::question(self, ui);
             settings_notice::bar(self, ui);
+            microsoft_removed::bar(self, ui);
             opening::stored_bar(self, ui);
             software::bar(self, ui);
             unconfirmed::bar(self, ui);
