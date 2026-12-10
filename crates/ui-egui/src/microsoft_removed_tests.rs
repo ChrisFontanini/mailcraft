@@ -101,7 +101,7 @@ fn a_personal_directory_named_by_the_sign_in_is_believed_over_the_address() {
 }
 
 #[test]
-fn google_and_password_accounts_say_nothing_of_microsoft() {
+fn google_password_and_own_provider_accounts_say_nothing_of_microsoft() {
     let mut w = testing::window("view.mail");
     let google = add(
         &mut w,
@@ -115,8 +115,17 @@ fn google_and_password_accounts_say_nothing_of_microsoft() {
             "incoming": {"host": "imap.example.org", "port": 993, "security": "tls"},
             "outgoing": {"host": "smtp.example.org", "port": 465, "security": "tls"}}),
     );
+    // An account that signs in with an identity provider of the owner's own.
+    let issuer = "https://id.example.org/realms/mail";
+    let own = add(
+        &mut w,
+        json!({"email": "three@example.org", "incoming": {"host": "mail.example.org"}, "outgoing": {"host": "mail.example.org"},
+            "auth": "oauth2", "provider": "custom", "clientId": "mailcraft", "issuer": issuer,
+            "authorizeUrl": format!("{issuer}/auth"), "tokenUrl": format!("{issuer}/token")}),
+    );
     remove(&mut w, google);
     remove(&mut w, imap);
+    remove(&mut w, own);
     assert!(w.state().microsoft_removed.is_empty());
     assert!(w.query_by_label_contains("Microsoft keeps it").is_none());
 }
