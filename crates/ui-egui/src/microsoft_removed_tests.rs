@@ -16,8 +16,11 @@ fn add(w: &mut Window, params: Value) -> u64 {
     w.state_mut().execute("account.add", params).unwrap()["id"].as_u64().unwrap()
 }
 
+/// A Microsoft account: a work one, as it says, unless its address is one only a personal
+/// account has.
 fn microsoft(email: &str) -> Value {
-    json!({"email": email, "auth": "oauth2", "provider": "microsoft",
+    let directory = if email.ends_with("@outlook.com") { Value::Null } else { json!("organisation") };
+    json!({"email": email, "auth": "oauth2", "provider": "microsoft", "directory": directory,
         "incoming": {"host": "outlook.office365.com"}, "outgoing": {"host": "smtp.office365.com", "port": 587, "security": "starttls"}})
 }
 
@@ -270,15 +273,20 @@ fn a_later_removal_of_the_same_sign_in_updates_the_line_owed() {
     remove(&mut w, first);
     remove(&mut w, other);
     assert_eq!(page(w.state()), Some(PERSONAL_PAGE));
-    // The same user and application, now said to be an organisation's, removed again while
+    // The same grant (user, application and kind), removed again under another address while
     // nothing was laid out: the line owed takes the latest, in its place in the queue.
+    gone.username = gone.email.clone();
+    gone.email = "alias@outlook.com".into();
+    w.state_mut().note_microsoft_removed(&gone);
+    let addresses: Vec<_> = w.state().microsoft_removed.iter().map(|r| r.account.email.as_str()).collect();
+    assert_eq!(addresses, vec!["alias@outlook.com", "owner@contoso.example"], "kept in order, not added again");
+    // The same address as a work account is another identity: a line of its own.
     if let Some(oauth) = gone.oauth.as_mut() {
         oauth.directory = mailcraft_model::Directory::Organisation;
     }
     w.state_mut().note_microsoft_removed(&gone);
     let pages: Vec<_> = w.state().microsoft_removed.iter().map(|r| r.page).collect();
-    assert_eq!(pages, vec![WORK_PAGE, WORK_PAGE]);
-    assert_eq!(w.state().microsoft_removed.len(), 2, "kept in order, not added again");
+    assert_eq!(pages, vec![PERSONAL_PAGE, WORK_PAGE, WORK_PAGE]);
 }
 
 #[test]
@@ -430,4 +438,30 @@ fn only_a_sign_in_that_came_back_through_the_same_application_takes_the_line_awa
     w.state_mut().poll_sign_in();
     w.run_steps(2);
     assert!(w.state().microsoft_removed.is_empty());
+}
+
+#[test]
+fn a_work_sign_in_does_not_take_away_a_personal_accounts_line() {
+    let mut w = testing::window("view.mail");
+    // One address, two identities: a personal account and a work account.
+    let mut personal = microsoft("owner@fabrikam.example");
+    personal["directory"] = json!("personal");
+    let id = add(&mut w, personal);
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(PERSONAL_PAGE));
+    let work = add(&mut w, microsoft("owner@fabrikam.example"));
+    w.run_steps(2);
+    assert_eq!(page(w.state()), Some(PERSONAL_PAGE), "a work account doesn't hold the personal grant back");
+    signed_in(&mut w, work);
+    w.run_steps(2);
+    assert_eq!(page(w.state()), Some(PERSONAL_PAGE), "a work sign-in doesn't end the personal grant");
+    // A sign-in of a kind nobody named leaves it too.
+    let mut unnamed = microsoft("owner@fabrikam.example");
+    unnamed["directory"] = Value::Null;
+    unnamed["email"] = json!("alias@fabrikam.example");
+    unnamed["username"] = json!("owner@fabrikam.example");
+    let unnamed = add(&mut w, unnamed);
+    signed_in(&mut w, unnamed);
+    w.run_steps(2);
+    assert_eq!(page(w.state()), Some(PERSONAL_PAGE));
 }

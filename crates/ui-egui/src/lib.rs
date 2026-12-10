@@ -2221,9 +2221,9 @@ pub struct MailApp {
     /// Removed accounts' Microsoft sign-ins, which Microsoft keeps: the lines that offer their
     /// page are owed, first one first ([`microsoft_removed`], #2633).
     microsoft_removed: Vec<microsoft_removed::MicrosoftRemoved>,
-    /// The application each account's last sign-in in this window went through (an id, not a
-    /// secret): whose grant its tokens are ([`microsoft_removed`]).
-    signed_in_client: std::collections::HashMap<Id, String>,
+    /// The application and kind of account each account's last sign-in in this window went
+    /// through (ids, not secrets): whose grant its tokens are ([`microsoft_removed`]).
+    signed_in_grant: std::collections::HashMap<Id, microsoft_removed::Grant>,
     /// The application the sign-in for an account being set up went through.
     setup_client: Option<String>,
     /// How long each Encrypted message has been on screen, as (since, last seen) in milliseconds
@@ -2617,7 +2617,7 @@ impl MailApp {
             revoking_sign_ins: Vec::new(),
             google_not_revoked: false,
             microsoft_removed: Vec::new(),
-            signed_in_client: Default::default(),
+            signed_in_grant: Default::default(),
             setup_client: None,
             decrypting: Default::default(),
             decrypt_dwell: Default::default(),
@@ -3393,7 +3393,7 @@ impl MailApp {
             // A Microsoft sign-in can't be ended from here: the owner is offered Microsoft's page
             // (decided while the tokens, which name the directory, are still known; #2633).
             self.note_microsoft_removed(&gone);
-            self.signed_in_client.remove(&account);
+            self.signed_in_grant.remove(&account);
             // A late OAuth response must never restore tokens for a removed account.
             self.cancel_pending_sign_in(account);
             // What the window keeps for it (the command took what came from its server).
@@ -4728,6 +4728,7 @@ impl MailApp {
         }
         self.remember("refresh", account, &tokens.refresh);
         self.note_directory(account, &tokens.tenant);
+        let tenant = tokens.tenant.clone();
         self.tokens.insert(account, tokens);
         // The application its setup sign-in went through (#2633); without one seen, the one it
         // signs in through now.
@@ -4735,7 +4736,7 @@ impl MailApp {
             Some(client) => client,
             None => saved_client,
         };
-        self.microsoft_signed_in_with(account, client);
+        self.microsoft_signed_in_with(account, client, &tenant);
     }
 
     /// Whether tokens that came back for `account`, an account that exists, are somebody
@@ -5789,7 +5790,7 @@ impl MailApp {
         if let Ok(tokens) = &answer
             && !self.signed_in_as_other(account, tokens)
         {
-            self.microsoft_signed_in_with(account, client);
+            self.microsoft_signed_in_with(account, client, &tokens.tenant);
         }
         // The one page for an older sign-in: everything that waited for it goes on now (a shared
         // mailbox that was to be read is read), or why not is said.

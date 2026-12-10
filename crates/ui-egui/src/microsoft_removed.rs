@@ -7,9 +7,10 @@
 //!
 //! Nothing is opened, and no dialog either, unless the owner presses that button: a removal by
 //! a script or an agent only puts the line up. A grant another account in the mailbox still
-//! signs in with (the same user, a grant of the same application) is left alone: ending it
-//! there would sign that one out too. A line goes once a sign-in for that user through that
-//! application has come back and been taken in; tokens merely held, or a renewal that came to
+//! signs in with (the same user, a grant of the same application and kind of account) is left
+//! alone: ending it there would sign that one out too. A line goes once a sign-in for that user,
+//! of that kind, through that application has come back and been taken in (a kind nobody named
+//! matches none); tokens merely held, or a renewal that came to
 //! nothing, leave it (shown too long is harmless; gone too soon is not). More
 //! than one removal waiting are offered one at a time, in the order they came, each grant once
 //! (a later removal of the same grant brings its line up to date). Only the owner's own press
@@ -30,9 +31,24 @@ pub(crate) const WORK_PAGE: &str = "https://myapplications.microsoft.com/";
 pub(crate) struct MicrosoftRemoved {
     pub(crate) page: &'static str,
     account: Account,
-    /// The application its grant is of: the one its last sign-in in this window went through,
-    /// or else the one it would sign in through when it was removed.
+    grant: Grant,
+}
+
+/// Whose grant a Microsoft sign-in is, besides its user: the application it went through and
+/// the kind of account that signed in (one address can be a personal and a work account, two
+/// identities). Ids and a kind, never a secret; in memory only.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Grant {
     client: String,
+    kind: Directory,
+}
+
+impl Grant {
+    /// The same grant, as far as can be told: a kind nobody named is never the same as another
+    /// (a line kept too long is harmless; one gone too soon is not).
+    fn is(&self, other: &Grant) -> bool {
+        self == other && self.kind != Directory::Unknown
+    }
 }
 
 impl MailApp {
@@ -40,60 +56,78 @@ impl MailApp {
     /// account in the mailbox signs in with, the line is put up, with the page for its kind.
     pub(crate) fn note_microsoft_removed(&mut self, gone: &Account) {
         let Some(oauth) = gone.oauth.as_ref().filter(|o| o.provider == OAuthProvider::Microsoft) else { return };
-        let client = self.grant_client(gone);
-        if gone.shared_of.is_some() || gone.archive_of.is_some() || self.signs_in_as_microsoft(gone, &client) {
+        let grant = self.grant_of(gone);
+        if gone.shared_of.is_some() || gone.archive_of.is_some() || self.signs_in_as_microsoft(gone, &grant) {
             return;
         }
-        // The directory the sign-in named is believed first; then the settings and the address.
-        let named = self.tokens.get(&gone.id).or_else(|| self.graph_tokens.get(&gone.id)).map(|t| Directory::of_tenant(&t.tenant));
-        let personal = match named {
-            Some(Directory::Personal) => true,
-            Some(Directory::Organisation) => false,
-            _ => oauth.is_personal(&gone.email),
+        let personal = match grant.kind {
+            Directory::Personal => true,
+            Directory::Organisation => false,
+            Directory::Unknown => oauth.is_personal(&gone.email),
         };
         let page = if personal { PERSONAL_PAGE } else { WORK_PAGE };
-        let removed = MicrosoftRemoved { page, account: gone.clone(), client };
         // The same grant owed already: its line says what this removal knows, in its place.
-        match self.microsoft_removed.iter_mut().find(|r| same_user(&r.account, gone) && r.client == removed.client) {
-            Some(owed) => *owed = removed,
+        match self.microsoft_removed.iter_mut().find(|r| same_user(&r.account, gone) && r.grant.is(&grant)) {
+            Some(owed) => *owed = MicrosoftRemoved { page, account: gone.clone(), grant },
             // lean: grows by one a removal; bounded by the accounts the owner removes before reading.
-            None => self.microsoft_removed.push(removed),
+            None => self.microsoft_removed.push(MicrosoftRemoved { page, account: gone.clone(), grant }),
         }
     }
 
-    /// A sign-in for `account` came back and was taken in, through the application `client`:
-    /// that is the application its grant is of now, and the lines owed for that user and
-    /// application go (it has signed in with that grant again). Called for that event alone:
+    /// A sign-in for `account` came back and was taken in, through the application `client`,
+    /// to the directory `tenant` it named: that is the grant it holds now, and the lines owed
+    /// for that user and grant go (it has signed in with it again). Called for that event alone:
     /// tokens read back, renewed in vain or merely set up for say nothing of whose grant they are.
-    pub(crate) fn microsoft_signed_in_with(&mut self, account: Id, client: String) {
+    pub(crate) fn microsoft_signed_in_with(&mut self, account: Id, client: String, tenant: &str) {
         let Some(a) =
             self.session.mailbox.account(account).filter(|a| a.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft)).cloned()
         else {
             return;
         };
-        self.microsoft_removed.retain(|r| !(same_user(&r.account, &a) && r.client == client));
+        let kind = match Directory::of_tenant(tenant) {
+            Directory::Unknown => kind_of(&a),
+            named => named,
+        };
+        let grant = Grant { client, kind };
+        self.microsoft_removed.retain(|r| !(same_user(&r.account, &a) && r.grant.is(&grant)));
         // lean: one entry an account; dropped with the account.
-        self.signed_in_client.insert(account, client);
+        self.signed_in_grant.insert(account, grant);
     }
 
-    /// The application `a`'s grant is of: the one its last sign-in went through, or else (none
-    /// seen in this window) the one it signs in through now.
-    fn grant_client(&self, a: &Account) -> String {
-        match self.signed_in_client.get(&a.id) {
-            Some(client) => client.clone(),
-            None => a.oauth.as_ref().map(|o| self.effective_oauth(o.clone()).client_id).unwrap_or_default(),
+    /// The grant `a` holds: the one its last sign-in in this window brought, or else (none seen)
+    /// the application it signs in through now, and the kind its tokens or settings name.
+    fn grant_of(&self, a: &Account) -> Grant {
+        if let Some(grant) = self.signed_in_grant.get(&a.id) {
+            return grant.clone();
         }
+        let client = a.oauth.as_ref().map(|o| self.effective_oauth(o.clone()).client_id).unwrap_or_default();
+        let named = self.tokens.get(&a.id).or_else(|| self.graph_tokens.get(&a.id)).map_or(Directory::Unknown, |t| Directory::of_tenant(&t.tenant));
+        let kind = match named {
+            Directory::Unknown => kind_of(a),
+            named => named,
+        };
+        Grant { client, kind }
     }
 
-    /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does, with a grant
-    /// of the application `client` (an account's grant is its application's: another's is not
-    /// ended).
-    fn signs_in_as_microsoft(&self, a: &Account, client: &str) -> bool {
+    /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does, with the same
+    /// grant (another application's, or another kind of account's, is not ended with it).
+    fn signs_in_as_microsoft(&self, a: &Account, grant: &Grant) -> bool {
         self.session
             .mailbox
             .accounts
             .iter()
-            .any(|b| same_user(a, b) && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft) && self.grant_client(b) == client)
+            .any(|b| same_user(a, b) && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft) && self.grant_of(b).is(grant))
+    }
+}
+
+/// The kind of Microsoft account `a`'s settings name, or its address when that is one only a
+/// personal account can have; otherwise unknown.
+fn kind_of(a: &Account) -> Directory {
+    let Some(oauth) = a.oauth.as_ref() else { return Directory::Unknown };
+    match (oauth.directory, Directory::of_tenant(&oauth.tenant)) {
+        (Directory::Unknown, Directory::Unknown) if oauth.is_personal(&a.email) => Directory::Personal,
+        (Directory::Unknown, named) => named,
+        (said, _) => said,
     }
 }
 
