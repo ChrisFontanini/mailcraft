@@ -1,0 +1,149 @@
+// SPDX-FileCopyrightText: MailCraft contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Removing an account that signs in with Microsoft says that Microsoft keeps the sign-in, and
+//! offers Microsoft's page, which opens only when the owner presses the button (#2633).
+//! Addresses are invented.
+
+use egui_kittest::kittest::Queryable as _;
+use mailcraft_model::sync::Tokens;
+use serde_json::{Value, json};
+
+use super::{PERSONAL_PAGE, WORK_PAGE};
+use crate::MailApp;
+use crate::people_view::testing::{self, Window};
+
+fn add(w: &mut Window, params: Value) -> u64 {
+    w.state_mut().execute("account.add", params).unwrap()["id"].as_u64().unwrap()
+}
+
+fn microsoft(email: &str) -> Value {
+    json!({"email": email, "auth": "oauth2", "provider": "microsoft",
+        "incoming": {"host": "outlook.office365.com"}, "outgoing": {"host": "smtp.office365.com", "port": 587, "security": "starttls"}})
+}
+
+fn remove(w: &mut Window, id: u64) {
+    w.state_mut().execute("account.remove", json!({"id": id})).unwrap();
+    w.run_steps(3);
+}
+
+fn opened(w: &Window) -> Vec<String> {
+    w.output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn page(app: &MailApp) -> Option<&'static str> {
+    app.microsoft_removed.as_ref().map(|r| r.page)
+}
+
+#[test]
+fn a_work_account_offers_my_account_and_opens_nothing_by_itself() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+    assert!(w.query_by_label_contains("Microsoft keeps it").is_some(), "the line is shown");
+    assert!(opened(&w).is_empty(), "nothing opens unless the owner asks");
+    assert!(w.state().dialog.is_none(), "no dialog is opened");
+}
+
+#[test]
+fn the_button_opens_the_page_and_puts_the_line_away() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, id);
+    w.get_by_label("Open Microsoft's page").click();
+    w.step();
+    assert_eq!(opened(&w), vec![WORK_PAGE.to_string()]);
+    w.run_steps(2);
+    assert!(w.state().microsoft_removed.is_none());
+    assert!(w.query_by_label_contains("Microsoft keeps it").is_none());
+}
+
+#[test]
+fn ok_puts_the_line_away_and_opens_nothing() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, id);
+    w.get_by_label("OK").click();
+    w.step();
+    assert!(opened(&w).is_empty());
+    assert!(w.state().microsoft_removed.is_none());
+}
+
+#[test]
+fn a_personal_account_offers_its_app_permissions_page() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("someone@outlook.com"));
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(PERSONAL_PAGE));
+}
+
+#[test]
+fn a_personal_directory_named_by_the_sign_in_is_believed_over_the_address() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("someone@family.example"));
+    let tenant = mailcraft_model::Directory::PERSONAL_TENANT.to_string();
+    w.state_mut().tokens.insert(id, Tokens { access: "a".into(), refresh: "r".into(), tenant, ..Default::default() });
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(PERSONAL_PAGE));
+}
+
+#[test]
+fn google_and_password_accounts_say_nothing_of_microsoft() {
+    let mut w = testing::window("view.mail");
+    let google = add(
+        &mut w,
+        json!({"email": "one@example.org", "auth": "oauth2", "provider": "google",
+            "incoming": {"host": "imap.gmail.com", "port": 993, "security": "tls"},
+            "outgoing": {"host": "smtp.gmail.com", "port": 465, "security": "tls"}}),
+    );
+    let imap = add(
+        &mut w,
+        json!({"email": "two@example.org", "auth": "password",
+            "incoming": {"host": "imap.example.org", "port": 993, "security": "tls"},
+            "outgoing": {"host": "smtp.example.org", "port": 465, "security": "tls"}}),
+    );
+    remove(&mut w, google);
+    remove(&mut w, imap);
+    assert!(w.state().microsoft_removed.is_none());
+    assert!(w.query_by_label_contains("Microsoft keeps it").is_none());
+}
+
+#[test]
+fn a_sign_in_another_account_still_uses_is_not_offered_for_removal() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    // Another address of the same user, signing in as them.
+    let mut alias = microsoft("alias@contoso.example");
+    alias["username"] = json!("owner@contoso.example");
+    let _kept = add(&mut w, alias);
+    remove(&mut w, id);
+    assert!(w.state().microsoft_removed.is_none());
+}
+
+#[test]
+fn the_line_goes_when_the_account_is_added_again() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, id);
+    assert!(w.state().microsoft_removed.is_some());
+    let _again = add(&mut w, microsoft("owner@contoso.example"));
+    w.run_steps(3);
+    assert!(w.state().microsoft_removed.is_none());
+    assert!(w.query_by_label_contains("Microsoft keeps it").is_none());
+}
+
+#[test]
+fn a_graph_account_is_offered_the_page_too() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, json!({"email": "owner@contoso.example", "kind": "microsoft"}));
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+}

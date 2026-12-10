@@ -97,9 +97,11 @@ const MAX_PORT_TRIES: usize = 8;
 const MAX_TOKEN: usize = 16 * 1024;
 /// How long the token endpoint has to be reached, and to answer.
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(20);
-/// How long an access token is taken to last when the server doesn't say, and the longest it is believed to.
+/// How long an access token is taken to last when the server doesn't say, and the longest it is
+/// believed to: a day from when it was issued, whatever the server says (one that claims longer
+/// is renewed sooner, #2633).
 const DEFAULT_LIFETIME: i64 = 3_600;
-const MAX_LIFETIME: i64 = 7 * 24 * 3_600;
+const MAX_LIFETIME: i64 = 24 * 3_600;
 
 /// Longest name or address taken from an identity token.
 const MAX_IDENTITY: usize = 254;

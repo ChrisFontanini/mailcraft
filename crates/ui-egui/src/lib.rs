@@ -240,6 +240,7 @@ pub mod mail_view;
 mod meeting_dialogs;
 pub mod menubar;
 mod merge_contacts;
+mod microsoft_removed;
 #[cfg(test)]
 mod module_foot_tests;
 pub mod motion;
@@ -494,7 +495,7 @@ pub struct Services {
     /// wait. The tokens, or why there are none, arrive through the channel and the host wakes the
     /// UI. Absent in the browser.
     pub sign_in: Option<Box<dyn Fn(SignInRequest) -> Receiver<Result<Tokens, String>>>>,
-    /// Desktop: revoke a Google refresh token at Google (RFC 7009) on a background thread, for a
+    /// Desktop: revoke a Google refresh or access token at Google (RFC 7009) on a background thread, for a
     /// removed account. The token is given by value, for that one call; `true` comes back once
     /// the grant is gone at Google (or was), `false` for any other end. Absent in the browser.
     pub revoke_google: Option<Box<dyn Fn(String) -> Receiver<bool>>>,
@@ -2178,6 +2179,9 @@ pub struct MailApp {
     revoking_sign_ins: Vec<google_revoke::CalledOff>,
     /// A sign-in could not be revoked at Google: the message box that says so is owed.
     google_not_revoked: bool,
+    /// A removed account's Microsoft sign-in, which Microsoft keeps: the line that offers its
+    /// page is owed ([`microsoft_removed`], #2633).
+    microsoft_removed: Option<microsoft_removed::MicrosoftRemoved>,
     /// How long each Encrypted message has been on screen, as (since, last seen) in milliseconds
     /// and the frame it was last seen in: one is opened only after it has stayed (#30 part 6).
     decrypt_dwell: std::collections::HashMap<Id, (f64, f64, u64)>,
@@ -2563,6 +2567,7 @@ impl MailApp {
             revoking: Vec::new(),
             revoking_sign_ins: Vec::new(),
             google_not_revoked: false,
+            microsoft_removed: None,
             decrypting: Default::default(),
             decrypt_dwell: Default::default(),
             owner_chose: Vec::new(),
@@ -3329,6 +3334,9 @@ impl MailApp {
             let account = gone.id;
             // The Google grants it holds in memory are taken before anything is forgotten (#2196).
             let held = self.google_grants_held(&gone);
+            // A Microsoft sign-in can't be ended from here: the owner is offered Microsoft's page
+            // (decided while the tokens, which name the directory, are still known; #2633).
+            self.note_microsoft_removed(&gone);
             // A late OAuth response must never restore tokens for a removed account.
             self.cancel_pending_sign_in(account);
             // What the window keeps for it (the command took what came from its server).
@@ -6874,6 +6882,7 @@ impl MailApp {
             // The question about checking for new versions, at the first starts: above the status bar.
             updates::question(self, ui);
             settings_notice::bar(self, ui);
+            microsoft_removed::bar(self, ui);
             opening::stored_bar(self, ui);
             software::bar(self, ui);
             unconfirmed::bar(self, ui);
