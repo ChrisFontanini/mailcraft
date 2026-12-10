@@ -6183,9 +6183,9 @@ impl MailApp {
         // A GIF that has come takes the place of the still frame pasted for it.
         web_gif::poll(self);
         // Rules waiting for time to read mail have their say a period's worth at a time, with or
-        // without Send/Receive; the window comes back for the rest. Not in a mailbox whose
-        // servers aren't confirmed: its rules don't run ([`unconfirmed`]).
-        if !self.unconfirmed {
+        // without Send/Receive; the window comes back for the rest. Wait for server confirmation
+        // ([`unconfirmed`]) and stop once MailCraft's local data has been removed.
+        if !self.unconfirmed && !self.data_removed {
             let alerted = self.session.rules_tick();
             if !alerted.is_empty() {
                 crate::alerts::downloaded(self, &serde_json::json!({ "alerts": alerted }));
