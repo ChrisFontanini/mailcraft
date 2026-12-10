@@ -424,3 +424,17 @@ fn one_failed_revocation_does_not_stop_the_other_and_the_owner_is_told() {
     assert!(notice.contains("Third-party connections") && !notice.contains("revoke-test"), "{notice}");
     assert!(a.revoking.is_empty());
 }
+
+#[test]
+fn an_access_token_alone_is_no_proof_the_grant_is_gone() {
+    // Google answers an access token that has run out as already revoked, whatever became of
+    // its grant: with no refresh token known to send, the owner is told to check.
+    let store = Store::default();
+    let (mut a, sent) = app(&store, Some(true));
+    let id = add(&mut a, "one@example.org", true);
+    a.adopt_tokens(id, Tokens { refresh: String::new(), ..tokens("one@example.org", "revoke-test-refresh-1") });
+    a.execute("account.remove", json!({"id": id})).unwrap();
+    assert_eq!(*sent.lock().unwrap(), vec!["revoke-test-refresh-1-access".to_string()]);
+    a.poll_revoking();
+    assert!(said(&a).contains("Third-party connections"), "{}", said(&a));
+}
