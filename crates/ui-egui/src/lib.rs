@@ -5206,6 +5206,8 @@ impl MailApp {
             self.sync_after_secrets.clear();
             self.tokens.clear();
             self.graph_tokens.clear();
+            // (Whose grant each account's sign-in was: another mailbox may reuse the ids.)
+            self.signed_in_grant.clear();
             self.jmap_refused.clear();
             // (Typed for the old mailbox's accounts, whose ids another mailbox may reuse.)
             self.client_secrets.clear();

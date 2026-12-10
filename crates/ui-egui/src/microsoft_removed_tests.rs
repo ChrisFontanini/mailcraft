@@ -465,3 +465,24 @@ fn a_work_sign_in_does_not_take_away_a_personal_accounts_line() {
     w.run_steps(2);
     assert_eq!(page(w.state()), Some(PERSONAL_PAGE));
 }
+
+#[test]
+fn a_sign_in_seen_in_another_mailbox_says_nothing_of_this_ones_account() {
+    let mut w = testing::window("view.mail");
+    let mut personal = microsoft("owner@fabrikam.example");
+    personal["directory"] = json!("personal");
+    let id = add(&mut w, personal);
+    signed_in(&mut w, id);
+    // Another mailbox, whose work account has the same id.
+    let app = w.state_mut();
+    let mut other = app.session.mailbox.clone();
+    if let Some(a) = other.accounts.iter_mut().find(|a| a.id == id)
+        && let Some(oauth) = a.oauth.as_mut()
+    {
+        oauth.directory = mailcraft_model::Directory::Organisation;
+    }
+    app.session.replace_mailbox(other, None);
+    app.drop_secrets_if_replaced();
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(WORK_PAGE), "the page for this mailbox's account");
+}
