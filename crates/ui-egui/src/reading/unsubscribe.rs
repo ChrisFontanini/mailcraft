@@ -233,7 +233,10 @@ pub(crate) fn settle(app: &mut MailApp) {
             said.insert(Outcome::Queued);
             u.owner.insert(id, request);
         }
-        if let Entry::Vacant(said) = u.by_sender.entry(sender.clone()) {
+        // (Not past the cap `say` keeps: a further sender is left out, as there.)
+        if u.by_sender.len() < MAX_SENDERS
+            && let Entry::Vacant(said) = u.by_sender.entry(sender.clone())
+        {
             said.insert(Outcome::Queued);
             u.sender_owner.insert(sender, request);
         }

@@ -3002,7 +3002,7 @@ impl MailApp {
             self.set_dialog(dialog);
             // Folder Properties asks the engine first: when the engine refuses, there is no
             // dialog, and the command runs below so that the refusal is said as any command's is.
-            if self.dialog.is_some() || !matches!(name, "folderProperties" | "wordCount" | "print") {
+            if self.dialog.is_some() || !matches!(name, "folderProperties" | "wordCount" | "print" | "senders") {
                 return Ok(json!({"pending": name}));
             }
         }
@@ -5155,6 +5155,9 @@ impl MailApp {
                         | dialogs::Dialog::DavPassword(..)
                         | dialogs::Dialog::DavSettings(..)
                         | dialogs::Dialog::EncryptStop(_)
+                        // Senders' ids and rows, and the folders listed, are the old mailbox's.
+                        | dialogs::Dialog::MoveItems(_)
+                        | dialogs::Dialog::Senders(_)
                 )
             ) {
                 self.set_dialog(None);

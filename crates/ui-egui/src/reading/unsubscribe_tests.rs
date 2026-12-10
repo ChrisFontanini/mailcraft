@@ -697,3 +697,24 @@ fn a_request_by_mail_past_a_thousand_cancelled_ones_is_still_watched_or_never_wr
     assert_eq!(app.session.mailbox.messages_in(outbox).count(), before, "nothing written it can't watch");
     assert_eq!(super::outcome(&app, account, "deals@shop.example"), None);
 }
+
+#[test]
+fn a_request_back_in_the_outbox_does_not_grow_the_senders_past_their_cap() {
+    use mailcraft_model::FolderKind;
+    let (mut app, _) = list_app(&[]);
+    let shop = add_at(&mut app, "deals@shop.example", 60, &[("List-Unsubscribe", "<mailto:leave@shop.example>")]);
+    let account = app.session.mailbox.message(shop).unwrap().account;
+    let outbox = app.session.mailbox.folders.iter().find(|f| f.kind == FolderKind::Outbox).map(|f| f.id).unwrap();
+    app.execute("ui.unsubscribeMany", json!({"ids": [shop], "mail": [shop]})).unwrap();
+    let request = app.session.mailbox.messages_in(outbox).map(|m| m.id).next().unwrap();
+    app.session.run("mail.delete", &json!({"ids": [request]})).unwrap();
+    poll(&mut app);
+    for n in 0..super::MAX_SENDERS {
+        app.unsubscribing.by_sender.insert((account, format!("more{n}@many.example")), Outcome::Accepted);
+    }
+    // Undone, the request is back in the Outbox, but the full map takes no further sender.
+    app.session.run("edit.undo", &json!({})).unwrap();
+    poll(&mut app);
+    assert!(app.unsubscribing.by_sender.len() <= super::MAX_SENDERS);
+    assert_eq!(super::outcome(&app, account, "deals@shop.example"), None);
+}

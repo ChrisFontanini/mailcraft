@@ -333,3 +333,21 @@ fn a_name_cut_short_on_its_row_is_whole_on_hover_and_still_cleaned() {
     let (_, tip) = super::label_and_tip(&"x".repeat(100_000), 320);
     assert_eq!(tip.chars().count(), super::TIP_MOST);
 }
+
+#[test]
+fn the_dialog_is_not_opened_when_the_engine_refuses_and_the_refusal_is_said() {
+    let (mut app, _) = app();
+    app.session.view.folder = 999_999;
+    assert!(app.run("mail.senders", json!({})).is_err());
+    assert!(app.dialog.is_none());
+    assert!(app.status_msg.is_some(), "the refusal is said in the status bar");
+}
+
+#[test]
+fn replacing_the_mailbox_closes_senders_and_move_all() {
+    let (mut app, _) = app();
+    app.run("mail.senders", json!({})).unwrap();
+    assert!(matches!(app.dialog, Some(Dialog::Senders(_))));
+    app.execute("file.new", json!({})).ok();
+    assert!(!matches!(app.dialog, Some(Dialog::Senders(_) | Dialog::MoveItems(_))));
+}
