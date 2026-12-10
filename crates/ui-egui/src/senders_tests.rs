@@ -276,3 +276,15 @@ fn a_long_sender_name_leaves_how_to_unsubscribe_in_the_window() {
     let head = harness.get_by_label("How to unsubscribe").rect();
     assert!(head.right() <= title.left() + crate::senders::WIDTH + 1.0, "{head:?} past the dialog from {title:?}");
 }
+
+#[test]
+fn a_name_cut_short_on_its_row_is_whole_on_hover_and_still_cleaned() {
+    let long = format!("{}\u{202E}evil", "N".repeat(300));
+    let (label, tip) = super::label_and_tip(&long, 200);
+    assert_eq!(label.chars().count(), 200);
+    assert!(label.ends_with('…'));
+    assert_eq!(tip, format!("{}evil", "N".repeat(300)), "whole, the format character gone");
+    // A hostile one is still capped.
+    let (_, tip) = super::label_and_tip(&"x".repeat(100_000), 320);
+    assert_eq!(tip.chars().count(), super::TIP_MOST);
+}

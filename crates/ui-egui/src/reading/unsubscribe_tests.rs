@@ -604,3 +604,36 @@ fn a_request_by_mail_deleted_before_it_went_is_queued_no_longer_and_one_sent_sta
     poll(&mut app);
     assert_eq!(queued(&app), Some(Outcome::Queued));
 }
+
+#[test]
+fn an_older_request_deleted_never_undoes_a_newer_one_that_was_sent() {
+    use mailcraft_model::FolderKind;
+    let (mut app, _) = list_app(&[]);
+    let shop = add_at(&mut app, "deals@shop.example", 60, &[("List-Unsubscribe", "<mailto:leave@shop.example>")]);
+    let account = app.session.mailbox.message(shop).unwrap().account;
+    let folder = |app: &MailApp, kind| app.session.mailbox.folders.iter().find(|f| f.kind == kind).map(|f| f.id).unwrap();
+    let outbox = folder(&app, FolderKind::Outbox);
+    let queued = |app: &MailApp| super::outcome(app, account, "deals@shop.example");
+    // R1 written, then deleted before it went: the sender can be asked again.
+    app.execute("ui.unsubscribeMany", json!({"ids": [shop], "mail": [shop]})).unwrap();
+    let first = app.session.mailbox.messages_in(outbox).map(|m| m.id).next().unwrap();
+    app.session.run("mail.delete", &json!({"ids": [first]})).unwrap();
+    poll(&mut app);
+    assert_eq!(queued(&app), None);
+    // R2 written and sent: it stays Queued, though R1 is still out of the Outbox unsent.
+    app.execute("ui.unsubscribeMany", json!({"ids": [shop], "mail": [shop]})).unwrap();
+    let second = app.session.mailbox.messages_in(outbox).map(|m| m.id).next().unwrap();
+    assert_ne!(first, second);
+    app.session.mailbox.move_message(second, folder(&app, FolderKind::Sent)).unwrap();
+    poll(&mut app);
+    poll(&mut app);
+    assert_eq!(queued(&app), Some(Outcome::Queued));
+    assert_eq!(app.unsubscribing.said.get(&shop), Some(&Outcome::Queued));
+    // R1 undone back into the Outbox, then deleted again: R2 went, so it stays Queued still.
+    app.session.run("edit.undo", &json!({})).ok();
+    poll(&mut app);
+    app.session.run("mail.delete", &json!({"ids": [first]})).ok();
+    poll(&mut app);
+    assert_eq!(queued(&app), Some(Outcome::Queued));
+    assert_eq!(app.unsubscribing.said.get(&shop), Some(&Outcome::Queued));
+}

@@ -26,6 +26,16 @@ pub const WIDTH: f32 = 720.0;
 /// The sender column's width: a longer name or address is cut short, whole on hover.
 const NAME_WIDTH: f32 = 240.0;
 
+/// The most characters of a name or an address a tooltip shows: the whole of any real one, and a
+/// hostile one stops there.
+const TIP_MOST: usize = 2_000;
+
+/// A name or an address on its row, cut to `most` characters, and whole (cleaned all the same,
+/// up to [`TIP_MOST`]) for its tooltip.
+fn label_and_tip(text: &str, most: usize) -> (String, String) {
+    (one_line(text, most), one_line(text, TIP_MOST))
+}
+
 /// A sender, as `mail.senders` answers it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Row {
@@ -236,11 +246,11 @@ impl Senders {
                                 let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
                                 crate::icons::paint(ui.painter(), rect, "warning", t.text, t.orange);
                             }
-                            let name = one_line(&name, 200);
-                            ui.label(name.as_str()).on_hover_text(name);
+                            let (name, tip) = label_and_tip(&name, 200);
+                            ui.label(name).on_hover_text(tip);
                         });
-                        let sender = one_line(&r.sender, 320);
-                        ui.label(RichText::new(sender.as_str()).color(t.text_dim).small()).on_hover_text(sender);
+                        let (sender, tip) = label_and_tip(&r.sender, 320);
+                        ui.label(RichText::new(sender).color(t.text_dim).small()).on_hover_text(tip);
                     });
                     ui.label(r.messages.to_string());
                     let share = r.unread.saturating_mul(100).checked_div(r.messages).unwrap_or(0);

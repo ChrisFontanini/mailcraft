@@ -10,6 +10,7 @@
 //! server doesn't vouch for, and mail with a sender warning): a message that can't be
 //! unsubscribed from shows nothing.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::Receiver;
 
@@ -64,6 +65,11 @@ pub(crate) struct Unsubscribing {
     /// its sender. Watched ([`settle`]) until it is sent or gone, so that one taken out of the
     /// Outbox unsent (deleted) no longer says Queued.
     queued: HashMap<Id, (u64, SenderKey)>,
+    /// Which watched request by mail the Queued of a message, and of a sender, is owed to: only
+    /// that one, taken out unsent, takes it back. An older request deleted never undoes a newer
+    /// one's; and once the owner is sent (no longer watched), nothing does.
+    owner: HashMap<u64, Id>,
+    sender_owner: HashMap<SenderKey, Id>,
     /// The right-click menu's answer ([`any_offered`]): for which mailbox revision and selection.
     menu: Option<(u64, Vec<u64>, bool)>,
 }
@@ -131,8 +137,11 @@ fn queue(app: &mut MailApp, id: u64, request: Option<Id>) {
     say(app, id, Outcome::Queued);
     let (Some(request), Some(sender)) = (request, sender) else { return };
     // lean: at MAX_KEPT watched, a further one isn't: it stays Queued, as before #2625.
-    if app.unsubscribing.queued.len() < MAX_KEPT {
-        app.unsubscribing.queued.insert(request, (id, sender));
+    let u = &mut app.unsubscribing;
+    if u.queued.len() < MAX_KEPT {
+        u.owner.insert(id, request);
+        u.sender_owner.insert(sender.clone(), request);
+        u.queued.insert(request, (id, sender));
     }
 }
 
@@ -150,27 +159,52 @@ pub(crate) fn settle(app: &mut MailApp) {
     let (mut done, mut back, mut out) = (Vec::new(), Vec::new(), Vec::new());
     for (request, (id, sender)) in &app.unsubscribing.queued {
         match mb.message(*request).and_then(|m| mb.folder(m.folder)).map(|f| f.kind) {
-            Some(FolderKind::Outbox) => back.push((*id, sender.clone())),
+            Some(FolderKind::Outbox) => back.push((*request, *id, sender.clone())),
             Some(FolderKind::Sent) | None => done.push(*request),
-            Some(_) => out.push((*id, sender.clone())),
+            Some(_) => out.push((*request, *id, sender.clone())),
         }
     }
     let u = &mut app.unsubscribing;
     for request in done {
-        u.queued.remove(&request);
-    }
-    for (id, sender) in &out {
-        if u.said.get(id) == Some(&Outcome::Queued) {
-            u.said.remove(id);
+        // Sent: what it said stays, and no other request takes it back.
+        if let Some((id, sender)) = u.queued.remove(&request) {
+            if u.owner.get(&id) == Some(&request) {
+                u.owner.remove(&id);
+            }
+            if u.sender_owner.get(&sender) == Some(&request) {
+                u.sender_owner.remove(&sender);
+            }
         }
-        // (Another request for the sender still in an Outbox keeps it Queued.)
-        if !back.iter().any(|(_, s)| s == sender) && u.by_sender.get(sender) == Some(&Outcome::Queued) {
-            u.by_sender.remove(sender);
+    }
+    for (request, id, sender) in &out {
+        if u.owner.get(id) == Some(request) {
+            u.owner.remove(id);
+            if u.said.get(id) == Some(&Outcome::Queued) {
+                u.said.remove(id);
+            }
+        }
+        if u.sender_owner.get(sender) == Some(request) {
+            // Another request for the sender still in an Outbox keeps it Queued, owed to that one.
+            if let Some((other, ..)) = back.iter().find(|(_, _, s)| s == sender) {
+                u.sender_owner.insert(sender.clone(), *other);
+            } else {
+                u.sender_owner.remove(sender);
+                if u.by_sender.get(sender) == Some(&Outcome::Queued) {
+                    u.by_sender.remove(sender);
+                }
+            }
         }
     }
-    for (id, sender) in back {
-        u.said.entry(id).or_insert(Outcome::Queued);
-        u.by_sender.entry(sender).or_insert(Outcome::Queued);
+    for (request, id, sender) in back {
+        // Back in an Outbox (an Undo): Queued again, owed to it, unless something else is said.
+        if let Entry::Vacant(said) = u.said.entry(id) {
+            said.insert(Outcome::Queued);
+            u.owner.insert(id, request);
+        }
+        if let Entry::Vacant(said) = u.by_sender.entry(sender.clone()) {
+            said.insert(Outcome::Queued);
+            u.sender_owner.insert(sender, request);
+        }
     }
 }
 
