@@ -278,7 +278,7 @@ fn a_later_removal_of_the_same_sign_in_updates_the_line_owed() {
     gone.username = gone.email.clone();
     gone.email = "alias@outlook.com".into();
     w.state_mut().note_microsoft_removed(&gone);
-    let addresses: Vec<_> = w.state().microsoft_removed.iter().map(|r| r.account.email.as_str()).collect();
+    let addresses: Vec<_> = w.state().microsoft_removed.iter().map(|r| r.grant.email.as_str()).collect();
     assert_eq!(addresses, vec!["alias@outlook.com", "owner@contoso.example"], "kept in order, not added again");
     // The same address as a work account is another identity: a line of its own.
     if let Some(oauth) = gone.oauth.as_mut() {
@@ -485,4 +485,22 @@ fn a_sign_in_seen_in_another_mailbox_says_nothing_of_this_ones_account() {
     app.drop_secrets_if_replaced();
     remove(&mut w, id);
     assert_eq!(page(w.state()), Some(WORK_PAGE), "the page for this mailbox's account");
+}
+
+#[test]
+fn a_line_stays_with_the_user_who_signed_in_whatever_the_account_is_called_since() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("alice@contoso.example"));
+    signed_in(&mut w, id);
+    // Its user name changes; nobody signs in again before it is removed.
+    w.state_mut().execute("account.edit", json!({"id": id, "username": "bob@contoso.example"})).unwrap();
+    remove(&mut w, id);
+    assert!(w.query_by_label_contains("sign-in of alice@contoso.example").is_some(), "the line names whose grant it is");
+    // Bob signing in is not Alice signing in again.
+    let mut bob = microsoft("bob@contoso.example");
+    bob["username"] = json!("bob@contoso.example");
+    let bob = add(&mut w, bob);
+    signed_in(&mut w, bob);
+    w.run_steps(2);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
 }

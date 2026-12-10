@@ -30,24 +30,31 @@ pub(crate) const WORK_PAGE: &str = "https://myapplications.microsoft.com/";
 /// A removed account whose Microsoft sign-in may still be there, and the page that ends it.
 pub(crate) struct MicrosoftRemoved {
     pub(crate) page: &'static str,
-    account: Account,
     grant: Grant,
 }
 
-/// Whose grant a Microsoft sign-in is, besides its user: the application it went through and
-/// the kind of account that signed in (one address can be a personal and a work account, two
-/// identities). Ids and a kind, never a secret; in memory only.
-#[derive(Clone, PartialEq)]
+/// Whose grant a Microsoft sign-in is: the user it signed in as (the address and sign-in name
+/// the account had then), the application it went through and the kind of account that signed
+/// in (one address can be a personal and a work account, two identities). Names, ids and a
+/// kind, never a secret; in memory only.
+#[derive(Clone)]
 pub(crate) struct Grant {
+    email: String,
+    login: String,
     client: String,
     kind: Directory,
 }
 
 impl Grant {
-    /// The same grant, as far as can be told: a kind nobody named is never the same as another
-    /// (a line kept too long is harmless; one gone too soon is not).
+    /// The same grant, as far as can be told: the same user, application and kind; a kind
+    /// nobody named is never the same as another (a line kept too long is harmless; one gone
+    /// too soon is not).
     fn is(&self, other: &Grant) -> bool {
-        self == other && self.kind != Directory::Unknown
+        same_user(self, other) && self.client == other.client && self.kind == other.kind && self.kind != Directory::Unknown
+    }
+
+    fn of(a: &Account, client: String, kind: Directory) -> Grant {
+        Grant { email: a.email.clone(), login: a.login().to_string(), client, kind }
     }
 }
 
@@ -67,10 +74,10 @@ impl MailApp {
         };
         let page = if personal { PERSONAL_PAGE } else { WORK_PAGE };
         // The same grant owed already: its line says what this removal knows, in its place.
-        match self.microsoft_removed.iter_mut().find(|r| same_user(&r.account, gone) && r.grant.is(&grant)) {
-            Some(owed) => *owed = MicrosoftRemoved { page, account: gone.clone(), grant },
+        match self.microsoft_removed.iter_mut().find(|r| r.grant.is(&grant)) {
+            Some(owed) => *owed = MicrosoftRemoved { page, grant },
             // lean: grows by one a removal; bounded by the accounts the owner removes before reading.
-            None => self.microsoft_removed.push(MicrosoftRemoved { page, account: gone.clone(), grant }),
+            None => self.microsoft_removed.push(MicrosoftRemoved { page, grant }),
         }
     }
 
@@ -88,8 +95,8 @@ impl MailApp {
             Directory::Unknown => kind_of(&a),
             named => named,
         };
-        let grant = Grant { client, kind };
-        self.microsoft_removed.retain(|r| !(same_user(&r.account, &a) && r.grant.is(&grant)));
+        let grant = Grant::of(&a, client, kind);
+        self.microsoft_removed.retain(|r| !r.grant.is(&grant));
         // lean: one entry an account; dropped with the account.
         self.signed_in_grant.insert(account, grant);
     }
@@ -106,7 +113,7 @@ impl MailApp {
             Directory::Unknown => kind_of(a),
             named => named,
         };
-        Grant { client, kind }
+        Grant::of(a, client, kind)
     }
 
     /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does, with the same
@@ -116,7 +123,7 @@ impl MailApp {
             .mailbox
             .accounts
             .iter()
-            .any(|b| same_user(a, b) && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft) && self.grant_of(b).is(grant))
+            .any(|b| b.id != a.id && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft) && self.grant_of(b).is(grant))
     }
 }
 
@@ -134,9 +141,9 @@ fn kind_of(a: &Account) -> Directory {
 /// Whether `a` and `b` sign in as the same user: the same address, or the same sign-in name when
 /// that is an address (a bare name such as `admin` is anybody's in another directory), whatever
 /// the case.
-fn same_user(a: &Account, b: &Account) -> bool {
+fn same_user(a: &Grant, b: &Grant) -> bool {
     let address = |x: &str, y: &str| x.contains('@') && x.eq_ignore_ascii_case(y);
-    address(a.email.trim(), b.email.trim()) || address(a.login(), b.login())
+    address(a.email.trim(), b.email.trim()) || address(a.login.trim(), b.login.trim())
 }
 
 /// The line for the first removal owed.
@@ -144,7 +151,7 @@ pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui) {
     let Some(removed) = app.microsoft_removed.first() else { return };
     let page = removed.page;
     // The address as names are shown: format characters taken out, and capped.
-    let address = mailcraft_names::shown(&removed.account.email, 254);
+    let address = mailcraft_names::shown(&removed.grant.email, 254);
     let said = crate::i18n::fmt(
         tl!(
             "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
