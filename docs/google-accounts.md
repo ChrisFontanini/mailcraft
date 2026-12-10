@@ -131,7 +131,7 @@ you to sign in again. Microsoft offers no such revocation endpoint, so a Microso
 locally only: a line above the status bar then says that MailCraft has forgotten the sign-in on
 this computer and that Microsoft keeps it until it expires, with a button that opens Microsoft's
 page to remove MailCraft's access (for a personal account, the account's app permissions page;
-for a work or school account, My Account). The page opens only when you press the button; a
+for a work or school account, My Apps, where the organisation lets its people remove access themselves). The page opens only when you press the button; a
 removal by a script or an agent only shows the line. The line isn't shown while another account
 in the mailbox signs in as the same Microsoft user.
 

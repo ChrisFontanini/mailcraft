@@ -43,7 +43,7 @@ fn page(app: &MailApp) -> Option<&'static str> {
 }
 
 #[test]
-fn a_work_account_offers_my_account_and_opens_nothing_by_itself() {
+fn a_work_account_offers_my_apps_and_opens_nothing_by_itself() {
     let mut w = testing::window("view.mail");
     let id = add(&mut w, microsoft("owner@contoso.example"));
     remove(&mut w, id);

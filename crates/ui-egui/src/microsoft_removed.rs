@@ -17,8 +17,9 @@ use crate::MailApp;
 
 /// Where a personal Microsoft account's owner removes a program's access.
 pub(crate) const PERSONAL_PAGE: &str = "https://account.live.com/consent/Manage";
-/// Where a work or school account's owner signs out and sees what their account has given.
-pub(crate) const WORK_PAGE: &str = "https://myaccount.microsoft.com/";
+/// Where a work or school account's owner removes a program they consented to (My Apps), where
+/// their organisation lets them.
+pub(crate) const WORK_PAGE: &str = "https://myapplications.microsoft.com/";
 
 /// A removed account whose Microsoft sign-in may still be there, and the page that ends it.
 pub(crate) struct MicrosoftRemoved {
