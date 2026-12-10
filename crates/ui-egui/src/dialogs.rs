@@ -2502,6 +2502,8 @@ pub fn show(app: &mut MailApp, ctx: &egui::Context) {
     let mut reopen: Option<Dialog> = None;
     // What Senders runs once it has closed, so that the question or dialog it leads to is shown.
     let mut then: Option<Vec<(String, Value)>> = None;
+    // The messages Senders' Move All moves: pinned in the Move Items it opens.
+    let mut moving: Option<Vec<mailcraft_model::Id>> = None;
     // The Verify dialog's answer, run with the dialog in its place (`ui.markKeyVerified` does
     // nothing without it).
     let mut mark: Option<Value> = None;
@@ -3368,6 +3370,7 @@ pub fn show(app: &mut MailApp, ctx: &egui::Context) {
         Dialog::Senders(dialog) => {
             let open = window(ctx, tl!("Senders"), crate::senders::WIDTH, |ui| then = dialog.show(app, ui, enter));
             close |= !open || then.is_some();
+            moving = dialog.moving.take();
         }
         Dialog::Print(dialog) => {
             let mut done = false;
@@ -3489,6 +3492,9 @@ pub fn show(app: &mut MailApp, ctx: &egui::Context) {
             app.status(e);
             break;
         }
+    }
+    if let (Some(ids), Some(Dialog::MoveItems(d))) = (moving, app.dialog.as_mut()) {
+        d.only(ids);
     }
     // Command search hands over the command it picked.
     if let Some(Dialog::Commands { query: id, selected: usize::MAX }) = reopen {

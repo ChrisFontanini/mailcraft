@@ -5,7 +5,7 @@
 //! newest one's date, how each can be unsubscribed from, and whether it has a sender warning. The
 //! owner ticks several, then Unsubscribe (`ui.unsubscribeMany` on each one's newest message, its
 //! own question first), Delete All (`mail.delete`, to Deleted Items, undoable) or Move All (their
-//! messages selected, then Move Items). Nothing happens on a tick: only on a button, and each
+//! messages selected, then Move Items, which moves those and no others). Nothing happens on a tick: only on a button, and each
 //! button closes the dialog first, so that the question or dialog it leads to is the one shown.
 
 use std::collections::{BTreeSet, HashSet};
@@ -61,6 +61,9 @@ pub struct Senders {
     pub(crate) ticked: BTreeSet<String>,
     /// Why Delete All or Move All did nothing: said in the dialog, which stays open.
     pub(crate) refused: Option<String>,
+    /// Move All's messages, pinned in the Move Items it opens ([`MoveItems::only`](crate::move_items::MoveItems::only)):
+    /// in conversation view their selected rows stand for whole conversations, other senders' mail too.
+    pub(crate) moving: Option<Vec<Id>>,
 }
 
 impl Senders {
@@ -102,6 +105,7 @@ impl Senders {
             more: answer.get("more").and_then(Value::as_u64).unwrap_or(0),
             ticked: BTreeSet::new(),
             refused: None,
+            moving: None,
         }
     }
 
@@ -188,6 +192,7 @@ impl Senders {
             if ui.add_enabled(any, egui::Button::new(tl!("Move All…")).min_size(vec2(72.0, 26.0))).clicked() {
                 match self.their_messages(app) {
                     Ok(ids) => {
+                        self.moving = Some(ids.clone());
                         then = Some(vec![("mail.select".to_string(), json!({"ids": ids})), ("ui.dialog".to_string(), json!({"name": "moveItems"}))]);
                     }
                     Err(why) => self.refused = Some(why),

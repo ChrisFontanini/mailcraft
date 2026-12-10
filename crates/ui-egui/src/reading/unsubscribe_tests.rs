@@ -637,3 +637,63 @@ fn an_older_request_deleted_never_undoes_a_newer_one_that_was_sent() {
     assert_eq!(queued(&app), Some(Outcome::Queued));
     assert_eq!(app.unsubscribing.said.get(&shop), Some(&Outcome::Queued));
 }
+
+#[test]
+fn senders_unsubscribed_from_stay_so_however_many_outcomes_come_after() {
+    let (mut app, id) = list_app(&ONE_CLICK);
+    let account = app.session.mailbox.message(id).unwrap().account;
+    super::say(&mut app, id, Outcome::Accepted);
+    // More senders than the status details keep, each said through a message of its own.
+    for n in 0..super::MAX_KEPT as u64 + 5 {
+        let fake = 1_000_000 + n;
+        app.unsubscribing.sender_of.insert(fake, (account, format!("list{n}@many.example")));
+        super::say(&mut app, fake, if n % 2 == 0 { Outcome::Accepted } else { Outcome::Failed("no".into()) });
+    }
+    assert_eq!(super::outcome(&app, account, "letter@news.example"), Some(Outcome::Accepted), "never eligible again");
+    // At the senders' own cap, what can be asked again goes first, and it stays bounded.
+    let u = &mut app.unsubscribing;
+    u.by_sender.retain(|_, o| *o == Outcome::Accepted);
+    for n in u.by_sender.len()..super::MAX_SENDERS {
+        u.by_sender.insert((account, format!("more{n}@many.example")), Outcome::Accepted);
+    }
+    u.by_sender.insert((account, "failed@many.example".into()), Outcome::Failed("no".into()));
+    u.sender_of.insert(7, (account, "one-more@many.example".into()));
+    super::say(&mut app, 7, Outcome::Accepted);
+    assert!(app.unsubscribing.by_sender.len() <= super::MAX_SENDERS);
+    assert_eq!(super::outcome(&app, account, "letter@news.example"), Some(Outcome::Accepted));
+    assert_eq!(super::outcome(&app, account, "failed@many.example"), None, "a failure is what goes");
+}
+
+#[test]
+fn a_request_by_mail_past_a_thousand_cancelled_ones_is_still_watched_or_never_written() {
+    use mailcraft_model::FolderKind;
+    let (mut app, _) = list_app(&[]);
+    let shop = add_at(&mut app, "deals@shop.example", 60, &[("List-Unsubscribe", "<mailto:leave@shop.example>")]);
+    let account = app.session.mailbox.message(shop).unwrap().account;
+    let folder = |app: &MailApp, kind| app.session.mailbox.folders.iter().find(|f| f.kind == kind).map(|f| f.id).unwrap();
+    let (outbox, deleted) = (folder(&app, FolderKind::Outbox), folder(&app, FolderKind::Deleted));
+    // As many requests to other lists as are watched, in `into` (Deleted Items: deleted unsent,
+    // kept watched for an Undo).
+    let fill = |app: &mut MailApp, into| {
+        for n in 0..super::MAX_KEPT {
+            let r = app.session.mailbox.add_message(Message { folder: into, subject: format!("old {n}"), ..Message::default() }).unwrap();
+            app.unsubscribing.queued.insert(r, (1_000_000 + n as u64, (account, format!("list{n}@many.example"))));
+        }
+    };
+    fill(&mut app, deleted);
+    app.execute("ui.unsubscribeMany", json!({"ids": [shop], "mail": [shop]})).unwrap();
+    let request = app.session.mailbox.messages_in(outbox).map(|m| m.id).next().unwrap();
+    assert!(app.unsubscribing.queued.contains_key(&request), "watched: an old cancelled one made room");
+    assert!(app.unsubscribing.queued.len() <= super::MAX_KEPT);
+    // Deleted unsent: it clears.
+    app.session.run("mail.delete", &json!({"ids": [request]})).unwrap();
+    poll(&mut app);
+    assert_eq!(super::outcome(&app, account, "deals@shop.example"), None);
+    // Every one watched still in the Outbox: no room, so none is written.
+    app.unsubscribing.queued.clear();
+    fill(&mut app, outbox);
+    let before = app.session.mailbox.messages_in(outbox).count();
+    assert!(app.execute("ui.unsubscribe", json!({"message": shop})).is_err());
+    assert_eq!(app.session.mailbox.messages_in(outbox).count(), before, "nothing written it can't watch");
+    assert_eq!(super::outcome(&app, account, "deals@shop.example"), None);
+}

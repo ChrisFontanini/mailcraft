@@ -160,6 +160,51 @@ fn move_all_selects_their_messages_and_asks_where() {
     assert!(matches!(&app.dialog, Some(d) if d.name() == "moveItems"));
 }
 
+/// In conversation view, a conversation that holds mail of a ticked sender and of one not ticked:
+/// Move All moves the ticked sender's messages, never the rest of their conversation (a selected
+/// conversation's row stands for all of it).
+#[test]
+fn move_all_in_conversation_view_moves_only_the_ticked_senders_messages() {
+    let (mut app, ids) = app();
+    let inbox = app.session.view.folder;
+    let account = app.session.mailbox.folder(inbox).unwrap().account;
+    let archive = app.session.mailbox.add_folder(account, None, "Kept").unwrap();
+    // The shop's mail, and a friend's message it is linked with: one conversation.
+    let shop = ids[2];
+    app.session.mailbox.message_mut(shop).unwrap().message_id = "deal-1@shop.example".into();
+    let friend = app
+        .session
+        .mailbox
+        .add_message(Message {
+            folder: inbox,
+            from: Address::new("Rowan", "rowan@people.example"),
+            subject: "Re: issue 2".into(),
+            in_reply_to: "deal-1@shop.example".into(),
+            references: vec!["deal-1@shop.example".into()],
+            uid: 9,
+            // Older: the shop's message is the newest, so the conversation's row is its row.
+            date: NOW - 6_000,
+            ..Message::default()
+        })
+        .unwrap();
+    app.session.view.conversations = true;
+    app.run("mail.senders", json!({})).unwrap();
+    senders(&mut app).ticked.insert("deals@shop.example".to_string());
+    let mut harness = window(app);
+    harness.run_steps(2);
+    harness.get_by_label("Move All…").click();
+    harness.run_steps(3);
+    let Some(Dialog::MoveItems(d)) = harness.state_mut().dialog.as_mut() else { panic!("Move Items is open") };
+    d.mark(archive);
+    harness.run_steps(2);
+    harness.query_all(egui_kittest::kittest::By::new().role(egui::accesskit::Role::Button).label("OK")).next().expect("an OK button").click();
+    harness.run_steps(4);
+    let app = harness.state();
+    let folder_of = |id: u64| app.session.mailbox.message(id).map(|m| m.folder);
+    assert_eq!(folder_of(shop), Some(archive), "the ticked sender's message moved");
+    assert_eq!(folder_of(friend), Some(inbox), "the unticked sender's answer in its conversation stays");
+}
+
 #[test]
 fn a_sender_unsubscribed_from_is_left_out_whichever_message_it_was_and_a_failed_one_is_tried_again() {
     use crate::reading::unsubscribe::{Outcome, say};

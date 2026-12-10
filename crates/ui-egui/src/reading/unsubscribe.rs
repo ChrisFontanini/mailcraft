@@ -38,8 +38,14 @@ pub(crate) enum Outcome {
     Failed(String),
 }
 
-/// The most outcomes kept (one a message), and the most one-click requests waiting their turn.
+/// The most outcomes kept by message, the most one-click requests waiting their turn, and the
+/// most requests by mail watched.
 const MAX_KEPT: usize = 1_000;
+
+/// The most senders whose outcome is kept ([`Unsubscribing::by_sender`]): far more than the
+/// details by message, since a sender unsubscribed from is never dropped to make room (only what
+/// can be asked again is), and stays left out of the next Unsubscribe.
+const MAX_SENDERS: usize = 100_000;
 
 /// A sender as an account received them: the account's id and the sender's address
 /// ([`sender_key`](mailcraft_engine::cmd::unsubscribe::sender_key)). Each account's address was
@@ -110,14 +116,16 @@ pub(crate) fn say(app: &mut MailApp, id: u64, outcome: Outcome) {
         u.said.clear();
     }
     if let Some(sender) = sender {
-        if u.by_sender.len() >= MAX_KEPT && !u.by_sender.contains_key(&sender) {
-            // Full: the failures go first, so that a sender unsubscribed from stays left out.
-            u.by_sender.retain(|_, o| !matches!(o, Outcome::Failed(_)));
-            if u.by_sender.len() >= MAX_KEPT {
-                u.by_sender.clear();
-            }
+        if u.by_sender.len() >= MAX_SENDERS && !u.by_sender.contains_key(&sender) {
+            // Full: only what can be asked again goes (a failure, a page opened), never a sender
+            // unsubscribed from or with a request in the Outbox, which stays left out.
+            u.by_sender.retain(|_, o| matches!(o, Outcome::Accepted | Outcome::Queued));
         }
-        u.by_sender.insert(sender, outcome.clone());
+        // lean: full of senders unsubscribed from, a further one's outcome is said on its message
+        // only, and its sender may be asked again (a second request, never a lost one).
+        if u.by_sender.len() < MAX_SENDERS || u.by_sender.contains_key(&sender) {
+            u.by_sender.insert(sender, outcome.clone());
+        }
     }
     u.said.insert(id, outcome);
 }
@@ -131,18 +139,42 @@ fn sender_of(app: &MailApp, id: u64) -> Option<SenderKey> {
 }
 
 /// A request by mail for message `id` is in the Outbox as message `request` (`None` when the
-/// engine didn't say which): Queued, and watched until it is sent or taken out unsent.
+/// engine didn't say which): Queued, and watched until it is sent or taken out unsent. Written
+/// only once [`room_to_watch`] has said yes.
 fn queue(app: &mut MailApp, id: u64, request: Option<Id>) {
     let sender = sender_of(app, id);
     say(app, id, Outcome::Queued);
     let (Some(request), Some(sender)) = (request, sender) else { return };
-    // lean: at MAX_KEPT watched, a further one isn't: it stays Queued, as before #2625.
     let u = &mut app.unsubscribing;
     if u.queued.len() < MAX_KEPT {
         u.owner.insert(id, request);
         u.sender_owner.insert(sender.clone(), request);
         u.queued.insert(request, (id, sender));
     }
+}
+
+/// Whether one more request by mail can be watched, asked before it is written: one that can't be
+/// would stay Queued, deleted unsent or not. With [`MAX_KEPT`] watched, the oldest taken out of
+/// the Outbox unsent stops being watched (an Undo that puts it back then doesn't say Queued
+/// again); `false` when every one watched is still in an Outbox.
+fn room_to_watch(app: &mut MailApp) -> bool {
+    settle(app);
+    if app.unsubscribing.queued.len() < MAX_KEPT {
+        return true;
+    }
+    let mb = &app.session.mailbox;
+    let in_outbox = |r: &Id| mb.message(*r).and_then(|m| mb.folder(m.folder)).is_some_and(|f| f.kind == FolderKind::Outbox);
+    let Some(oldest) = app.unsubscribing.queued.keys().filter(|r| !in_outbox(r)).min().copied() else { return false };
+    let u = &mut app.unsubscribing;
+    if let Some((id, sender)) = u.queued.remove(&oldest) {
+        if u.owner.get(&id) == Some(&oldest) {
+            u.owner.remove(&id);
+        }
+        if u.sender_owner.get(&sender) == Some(&oldest) {
+            u.sender_owner.remove(&sender);
+        }
+    }
+    true
 }
 
 /// The requests by mail as they stand now: one still in the Outbox is Queued (again, after an
@@ -569,8 +601,10 @@ fn many(app: &mut MailApp, p: &Value) -> Result<Value, String> {
         }
     }
     for (id, ..) in plan.mail {
-        // A request the owner (or the agent's question) didn't see listed isn't written.
-        let sent = if asked.contains(&id) { app.session.run("mail.unsubscribe", &json!({"id": id, "send": true})).ok() } else { None };
+        // A request the owner (or the agent's question) didn't see listed isn't written, nor one
+        // that couldn't be watched.
+        let sent =
+            if asked.contains(&id) && room_to_watch(app) { app.session.run("mail.unsubscribe", &json!({"id": id, "send": true})).ok() } else { None };
         let Some(sent) = sent else {
             left_out += 1;
             continue;
@@ -612,6 +646,10 @@ fn unsubscribe(app: &mut MailApp, p: &Value) -> Result<Value, String> {
             Ok(json!({"message": id, "way": "oneClick", "started": true}))
         }
         Some("mail") => {
+            // Every request watched still in an Outbox: they are on their way.
+            if !room_to_watch(app) {
+                return Err(tl!("An unsubscribe is already on its way.").to_string());
+            }
             let sent = app.session.run("mail.unsubscribe", &json!({"id": id, "send": true})).map_err(|e| e.to_string())?;
             queue(app, id, sent.get("request").and_then(Value::as_u64));
             Ok(json!({"message": id, "way": "mail", "sent": true}))
