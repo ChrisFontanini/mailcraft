@@ -1727,7 +1727,7 @@ fn tokens_from(answer: &Answer, earlier_refresh: &str, expected: Expected, now: 
         Some(Value::String(s)) => s.trim().parse::<i64>().ok(),
         _ => None,
     };
-    // (Its life as the provider said it, up to a week; one said to be none at all, a minute.)
+    // (Its life as the provider said it, up to a day; one said to be none at all, a minute.)
     let lifetime = match lifetime {
         Some(seconds) if seconds > 0 => seconds.min(MAX_LIFETIME),
         Some(_) => MIN_LIFETIME,
