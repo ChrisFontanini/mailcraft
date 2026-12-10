@@ -2219,6 +2219,10 @@ pub struct MailApp {
     /// Removed accounts' Microsoft sign-ins, which Microsoft keeps: the lines that offer their
     /// page are owed, first one first ([`microsoft_removed`], #2633).
     microsoft_removed: Vec<microsoft_removed::MicrosoftRemoved>,
+    /// The sign-ins held when this installation's Microsoft application changed, by a
+    /// fingerprint of their tokens (never the tokens): they are the old application's, so not a
+    /// sign-in through the new one ([`microsoft_removed`]).
+    microsoft_tokens_before: std::collections::HashMap<Id, Vec<u64>>,
     /// How long each Encrypted message has been on screen, as (since, last seen) in milliseconds
     /// and the frame it was last seen in: one is opened only after it has stayed (#30 part 6).
     decrypt_dwell: std::collections::HashMap<Id, (f64, f64, u64)>,
@@ -2610,6 +2614,7 @@ impl MailApp {
             revoking_sign_ins: Vec::new(),
             google_not_revoked: false,
             microsoft_removed: Vec::new(),
+            microsoft_tokens_before: Default::default(),
             decrypting: Default::default(),
             decrypt_dwell: Default::default(),
             owner_chose: Vec::new(),
@@ -3783,6 +3788,9 @@ impl MailApp {
                 let id = s("value").unwrap_or_default().trim();
                 if id.len() > 200 || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c)) {
                     return Some(Err(tl!("An application ID is letters, digits and dashes").to_string()));
+                }
+                if self.ui.microsoft_client_id != id {
+                    self.note_microsoft_client_changed();
                 }
                 self.ui.microsoft_client_id = id.to_string();
                 Ok(json!({"value": id}))

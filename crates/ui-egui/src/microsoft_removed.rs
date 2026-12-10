@@ -14,7 +14,8 @@
 //! counts: a click the control channel sends does nothing.
 
 use egui::Ui;
-use mailcraft_model::{Account, Directory, OAuthProvider};
+use mailcraft_model::sync::Tokens;
+use mailcraft_model::{Account, Directory, Id, OAuthProvider};
 
 use crate::MailApp;
 
@@ -81,9 +82,38 @@ impl MailApp {
         self.session.mailbox.accounts.iter().any(|b| {
             same_user(a, b)
                 && b.oauth.as_ref().is_some_and(|o| o.provider == OAuthProvider::Microsoft && self.effective_oauth(o.clone()).client_id == client)
-                && (!done || self.tokens.contains_key(&b.id) || self.graph_tokens.contains_key(&b.id))
+                && (!done || self.signed_in_since_client_changed(b.id))
         })
     }
+
+    /// Whether account `id` holds tokens, other than those it held when this installation's
+    /// Microsoft application last changed (they are the old application's grant).
+    fn signed_in_since_client_changed(&self, id: Id) -> bool {
+        let before = self.microsoft_tokens_before.get(&id);
+        [self.tokens.get(&id), self.graph_tokens.get(&id)].into_iter().flatten().any(|t| before.is_none_or(|b| !b.contains(&fingerprint(t))))
+    }
+
+    /// This installation's Microsoft application is about to change: what is held now was
+    /// given to the one before.
+    pub(crate) fn note_microsoft_client_changed(&mut self) {
+        let held: Vec<(Id, u64)> = self.tokens.iter().chain(self.graph_tokens.iter()).map(|(id, t)| (*id, fingerprint(t))).collect();
+        for (id, print) in held {
+            // lean: one entry per token held at a change; bounded by the accounts and the changes.
+            let prints = self.microsoft_tokens_before.entry(id).or_default();
+            if !prints.contains(&print) {
+                prints.push(print);
+            }
+        }
+    }
+}
+
+/// Tokens told apart without keeping them: a hash of the access and refresh tokens, in memory
+/// only, never written or shown.
+fn fingerprint(t: &Tokens) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (t.access.as_str(), t.refresh.as_str()).hash(&mut h);
+    h.finish()
 }
 
 /// Whether `a` and `b` sign in as the same user: the same address, or the same sign-in name when

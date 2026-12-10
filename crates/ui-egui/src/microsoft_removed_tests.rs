@@ -313,3 +313,27 @@ fn a_user_name_that_is_an_address_matches_whatever_its_case() {
     remove(&mut w, id);
     assert!(w.state().microsoft_removed.is_empty());
 }
+
+#[test]
+fn tokens_from_before_the_application_changed_are_not_a_new_sign_in() {
+    let mut w = testing::window("view.mail");
+    let mut removed = microsoft("owner@contoso.example");
+    removed["clientId"] = json!("client-e");
+    let id = add(&mut w, removed);
+    // Another address of the same user, through this installation's application, signed in.
+    let mut alias = microsoft("alias@contoso.example");
+    alias["username"] = json!("owner@contoso.example");
+    let alias = add(&mut w, alias);
+    signed_in(&mut w, alias);
+    remove(&mut w, id);
+    assert_eq!(page(w.state()), Some(WORK_PAGE));
+    // This installation's application becomes the removed account's: the alias's tokens are
+    // still the old application's, so the removed grant may still be there.
+    w.state_mut().execute("ui.microsoftClientId", json!({"value": "client-e"})).unwrap();
+    w.run_steps(3);
+    assert_eq!(page(w.state()), Some(WORK_PAGE), "old tokens are not a sign-in through client-e");
+    // Signed in again, through client-e now: the line goes.
+    w.state_mut().tokens.insert(alias, Tokens { access: "new".into(), refresh: "r2".into(), ..Default::default() });
+    w.run_steps(3);
+    assert!(w.state().microsoft_removed.is_empty());
+}
