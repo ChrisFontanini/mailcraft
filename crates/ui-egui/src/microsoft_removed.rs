@@ -9,7 +9,9 @@
 //! a script or an agent only puts the line up. A grant another account in the mailbox still
 //! signs in with (the same user through the same application) is left alone: ending it there
 //! would sign that one out too. A line goes once such an account is in the mailbox again. More
-//! than one removal waiting are offered one at a time, in the order they came, each once.
+//! than one removal waiting are offered one at a time, in the order they came, each grant once
+//! (a later removal of the same grant brings its line up to date). Only the owner's own press
+//! counts: a click the control channel sends does nothing.
 
 use egui::Ui;
 use mailcraft_model::{Account, Directory, OAuthProvider};
@@ -37,12 +39,7 @@ impl MailApp {
     pub(crate) fn note_microsoft_removed(&mut self, gone: &Account) {
         let Some(oauth) = gone.oauth.as_ref().filter(|o| o.provider == OAuthProvider::Microsoft) else { return };
         let client = self.effective_oauth(oauth.clone()).client_id;
-        let owed = |r: &MicrosoftRemoved| same_user(&r.account, gone) && r.client == client;
-        if gone.shared_of.is_some()
-            || gone.archive_of.is_some()
-            || self.signs_in_as_microsoft(gone, &client)
-            || self.microsoft_removed.iter().any(owed)
-        {
+        if gone.shared_of.is_some() || gone.archive_of.is_some() || self.signs_in_as_microsoft(gone, &client) {
             return;
         }
         // The directory the sign-in named is believed first; then the settings and the address.
@@ -53,8 +50,22 @@ impl MailApp {
             _ => oauth.is_personal(&gone.email),
         };
         let page = if personal { PERSONAL_PAGE } else { WORK_PAGE };
-        // lean: grows by one a removal; bounded by the accounts the owner removes before reading.
-        self.microsoft_removed.push(MicrosoftRemoved { page, account: gone.clone(), client });
+        let removed = MicrosoftRemoved { page, account: gone.clone(), client };
+        // The same grant owed already: its line says what this removal knows, in its place.
+        match self.microsoft_removed.iter_mut().find(|r| same_user(&r.account, gone) && r.client == removed.client) {
+            Some(owed) => *owed = removed,
+            // lean: grows by one a removal; bounded by the accounts the owner removes before reading.
+            None => self.microsoft_removed.push(removed),
+        }
+    }
+
+    /// Every frame, whatever is laid out: a line goes once an account signs in with its grant again.
+    pub(crate) fn prune_microsoft_removed(&mut self) {
+        if self.microsoft_removed.is_empty() {
+            return;
+        }
+        let owed = std::mem::take(&mut self.microsoft_removed);
+        self.microsoft_removed = owed.into_iter().filter(|r| !self.signs_in_as_microsoft(&r.account, &r.client)).collect();
     }
 
     /// Whether an account in the mailbox signs in to Microsoft as `a`'s user does, through the
@@ -74,8 +85,7 @@ fn same_user(a: &Account, b: &Account) -> bool {
 
 /// The line for the first removal owed, while no account signs in with its grant again.
 pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui) {
-    let owed = std::mem::take(&mut app.microsoft_removed);
-    app.microsoft_removed = owed.into_iter().filter(|r| !app.signs_in_as_microsoft(&r.account, &r.client)).collect();
+    app.prune_microsoft_removed();
     let Some(removed) = app.microsoft_removed.first() else { return };
     let page = removed.page;
     // The address as names are shown: format characters taken out, and capped.
@@ -89,6 +99,11 @@ pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     let buttons = [("microsoftRemovedOpen", tl!("Open Microsoft's page"), true), ("microsoftRemovedOk", tl!("OK"), false)];
     crate::updates::bar(app, ui, "microsoft_removed", &said, &buttons, |app, key| {
+        // The owner's press only: a click the control channel sent (a script, an agent) neither
+        // opens the page nor puts the line away.
+        if app.driven || app.control_recent() {
+            return;
+        }
         if key == "microsoftRemovedOpen" {
             // Through the frame's links, which the host checks and opens (`browser.rs`).
             ctx.open_url(egui::OpenUrl::new_tab(page));

@@ -6296,6 +6296,7 @@ impl MailApp {
         control::trail(self, ctx);
         self.poll_sign_in();
         self.poll_revoking();
+        self.prune_microsoft_removed();
         // A sign-in for an account that is being set up has nobody waiting for it once that dialog
         // is gone, however it went (a script closing it, say): the host is told to stop.
         if self.signing_in.as_ref().is_some_and(|s| s.account == 0) && !matches!(&self.dialog, Some(d) if d.name() == "account") {

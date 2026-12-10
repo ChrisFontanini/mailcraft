@@ -209,3 +209,64 @@ fn each_line_names_its_own_address_in_turn() {
     w.run_steps(3);
     assert!(w.query_by_label_contains("sign-in of owner@contoso.example").is_some(), "then the second");
 }
+
+/// A click the control channel sends (`ui.click`) on one of the line's buttons; what any frame
+/// opened.
+fn driven_click(w: &mut Window, kind: &str) -> Vec<String> {
+    let ctx = w.ctx.clone();
+    let (req, _reply) = crate::ControlRequest::new("ui.click", json!({"kind": kind, "id": 0}));
+    let _ = crate::control::handle(w.state_mut(), &ctx, &req);
+    // Frames as the window runs them, with what the control channel injected.
+    let mut urls = Vec::new();
+    for _ in 0..8 {
+        let mut raw = std::mem::take(w.input_mut());
+        w.state_mut().raw_input_hook(&mut raw);
+        *w.input_mut() = raw;
+        w.step();
+        urls.extend(opened(w));
+    }
+    urls
+}
+
+#[test]
+fn a_driven_click_neither_opens_the_page_nor_puts_the_line_away() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, id);
+    for kind in ["microsoftRemovedOpen", "microsoftRemovedOk"] {
+        assert!(w.state().hit.rect(kind, 0).is_some(), "{kind} is on screen");
+        assert!(driven_click(&mut w, kind).is_empty(), "{kind}: a script's click opens nothing");
+        assert_eq!(page(w.state()), Some(WORK_PAGE), "{kind}: the line stays for the owner");
+    }
+}
+
+#[test]
+fn a_later_removal_of_the_same_sign_in_updates_the_line_owed() {
+    let mut w = testing::window("view.mail");
+    let first = add(&mut w, microsoft("someone@outlook.com"));
+    let other = add(&mut w, microsoft("owner@contoso.example"));
+    let mut gone = w.state().session.mailbox.account(first).unwrap().clone();
+    remove(&mut w, first);
+    remove(&mut w, other);
+    assert_eq!(page(w.state()), Some(PERSONAL_PAGE));
+    // The same user and application, now said to be an organisation's, removed again while
+    // nothing was laid out: the line owed takes the latest, in its place in the queue.
+    if let Some(oauth) = gone.oauth.as_mut() {
+        oauth.directory = mailcraft_model::Directory::Organisation;
+    }
+    w.state_mut().note_microsoft_removed(&gone);
+    let pages: Vec<_> = w.state().microsoft_removed.iter().map(|r| r.page).collect();
+    assert_eq!(pages, vec![WORK_PAGE, WORK_PAGE]);
+    assert_eq!(w.state().microsoft_removed.len(), 2, "kept in order, not added again");
+}
+
+#[test]
+fn an_account_added_again_takes_its_line_away_while_file_is_open() {
+    let mut w = testing::window("view.mail");
+    let id = add(&mut w, microsoft("owner@contoso.example"));
+    remove(&mut w, id);
+    w.state_mut().ui.backstage = true;
+    let _again = add(&mut w, microsoft("owner@contoso.example"));
+    w.run_steps(3);
+    assert!(w.state().microsoft_removed.is_empty(), "taken away whatever is on screen");
+}
