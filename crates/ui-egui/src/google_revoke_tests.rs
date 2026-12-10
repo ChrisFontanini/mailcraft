@@ -438,3 +438,31 @@ fn an_access_token_alone_is_no_proof_the_grant_is_gone() {
     a.poll_revoking();
     assert!(said(&a).contains("Third-party connections"), "{}", said(&a));
 }
+
+#[test]
+fn an_access_token_sent_with_the_refresh_token_the_cache_holds_needs_no_check() {
+    let store = Store::default();
+    let (mut a, sent) = app(&store, Some(true));
+    let id = add(&mut a, "one@example.org", true);
+    a.tokens.insert(id, Tokens { refresh: String::new(), ..tokens("one@example.org", "revoke-test-mem") });
+    let key = MailApp::secret_key("refresh", a.session.mailbox.account(id).unwrap());
+    a.secret_cache.insert(key, "revoke-test-cached".into());
+    a.execute("account.remove", json!({"id": id})).unwrap();
+    assert_eq!(sent.lock().unwrap().len(), 2);
+    a.poll_revoking();
+    assert!(!said(&a).contains("Third-party connections"), "{}", said(&a));
+}
+
+#[test]
+fn a_late_answer_with_an_access_token_alone_tells_the_owner_to_check() {
+    let store = Store::default();
+    let (mut a, sent) = app(&store, Some(true));
+    let id = add(&mut a, "one@example.org", true);
+    let (tx, _) = pending(&mut a, id);
+    a.execute("account.remove", json!({"id": id})).unwrap();
+    tx.send(Ok(Tokens { refresh: String::new(), ..tokens("one@example.org", "revoke-test-late-alone") })).unwrap();
+    a.poll_revoking();
+    a.poll_revoking();
+    assert_eq!(*sent.lock().unwrap(), vec!["revoke-test-late-alone-access".to_string()]);
+    assert!(said(&a).contains("Third-party connections"), "{}", said(&a));
+}

@@ -3386,10 +3386,7 @@ impl MailApp {
         if let (Ok(_), Some(gone)) = (&r, leaving) {
             let account = gone.id;
             // The Google grants it holds in memory are taken before anything is forgotten (#2196).
-            let held = self.google_grants_held(&gone);
-            // An access token alone proves nothing when Google answers it is gone (one that ran
-            // out is answered so, whatever became of its grant): the owner is told to check.
-            let access_only = self.tokens.get(&account).is_some_and(|t| t.refresh.is_empty() && !t.access.is_empty());
+            let (held, access_alone) = self.google_grants_held(&gone);
             // A Microsoft sign-in can't be ended from here: the owner is offered Microsoft's page
             // (decided while the tokens, which name the directory, are still known; #2633).
             self.note_microsoft_removed(&gone);
@@ -3414,7 +3411,9 @@ impl MailApp {
             // Then the one the credential store holds, read just before it is deleted; all are
             // sent to be revoked, and the removal goes on whatever comes of that (#2196).
             let (stored, unattributed) = self.google_grants_stored(&gone, &held);
-            let unsure = unattributed || (access_only && stored.is_empty() && !held.is_empty());
+            // (An access token alone proves nothing when Google answers it is gone: the owner is
+            // told to check, unless the store gave a refresh token to send with it.)
+            let unsure = unattributed || (access_alone && stored.is_empty());
             self.revoke_google_grants(held.into_iter().chain(stored).collect(), unsure);
             self.forget_account_secrets(&gone);
         }
