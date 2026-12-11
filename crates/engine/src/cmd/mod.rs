@@ -463,8 +463,8 @@ pub(crate) fn last_message(mb: &mailcraft_model::Mailbox) -> Id {
     mb.messages.last_key_value().map_or(0, |(id, _)| *id)
 }
 
-/// The messages made since `last` was the newest ([`last_message`]): a new message's id is
-/// always past every one there (a rule's copies, #2616).
+/// The messages made since `last` was the newest ([`last_message`]): a new message takes the
+/// mailbox's next id, which is past every id it has given (a rule's copies, #2616).
 pub(crate) fn made_after(mb: &mailcraft_model::Mailbox, last: Id) -> impl Iterator<Item = Id> + '_ {
     mb.messages.range(last.saturating_add(1)..).map(|(id, _)| *id)
 }

@@ -3554,18 +3554,25 @@ impl Session {
     /// about the budget and the batch just taken, not everything it brought.
     pub(crate) fn took_whole(&mut self, ids: &[Id]) {
         #[cfg(not(target_arch = "wasm32"))]
-        for id in ids {
-            if let Some(at) = self.resident.iter().position(|(r, _)| r == id)
-                && let Some((_, was)) = self.resident.remove(at)
-            {
-                self.resident_bytes = self.resident_bytes.saturating_sub(was);
-            }
-            let now = self.mailbox.messages.get(id).filter(|m| may_go(m)).map_or(0, |m| in_memory(m));
-            // Out of the line already: to its back without `used`'s second look for it.
-            if now > 0 {
-                self.resident.push_back((*id, now));
-                self.resident_bytes = self.resident_bytes.saturating_add(now);
-                self.evict(*id);
+        {
+            // One look over the line for its highest id: a message past it (just made, as most of a
+            // download is) isn't in the line, and isn't looked for there.
+            let mut top = self.resident.iter().map(|(r, _)| *r).max().unwrap_or(0);
+            for id in ids {
+                if *id <= top
+                    && let Some(at) = self.resident.iter().position(|(r, _)| r == id)
+                    && let Some((_, was)) = self.resident.remove(at)
+                {
+                    self.resident_bytes = self.resident_bytes.saturating_sub(was);
+                }
+                let now = self.mailbox.messages.get(id).filter(|m| may_go(m)).map_or(0, |m| in_memory(m));
+                // Out of the line already: to its back without `used`'s second look for it.
+                if now > 0 {
+                    top = top.max(*id);
+                    self.resident.push_back((*id, now));
+                    self.resident_bytes = self.resident_bytes.saturating_add(now);
+                    self.evict(*id);
+                }
             }
         }
         #[cfg(target_arch = "wasm32")]

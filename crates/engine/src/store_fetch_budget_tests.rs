@@ -42,9 +42,13 @@ fn mime(n: usize, len: usize) -> Vec<u8> {
     .into_bytes()
 }
 
-#[test]
-fn a_long_background_download_keeps_about_the_budget_in_memory() {
-    let tmp = Temp::new("fetch-budget");
+/// A long background download of an Exchange server account: 60 messages of about 64 KB fetched
+/// whole in batches of 5, saved after each, against a budget of 256 KB. With `copies`, a rule
+/// copies each one as it arrives, a second whole body. In memory at any time: the budget and the
+/// batch just taken (with its copies), not all the server had; and every message reads whole.
+fn ews_download_within_budget(copies: bool) {
+    // (Each test its own file: they run side by side.)
+    let tmp = Temp::new(&format!("fetch-budget-{copies}"));
     let path = tmp.file();
     let mut s = Session::empty();
     let account = s.run("account.add", &json!({"email": ME, "kind": "exchange", "ews": {"url": URL}})).unwrap()["id"].as_u64().unwrap();
@@ -74,13 +78,32 @@ fn a_long_background_download_keeps_about_the_budget_in_memory() {
             ..Default::default()
         })
         .collect();
-    let page = EwsMessagePage { folder: "F1".into(), messages: listed, afresh: true, last: true, state: "S-1".into(), ..Default::default() };
-    apply_ews_mail(&mut s, EwsMailResult { pages: vec![page], ..piece() }).unwrap();
+    let page = |messages: Vec<GraphMessage>, afresh: bool, state: &str| EwsMessagePage {
+        folder: "F1".into(),
+        messages,
+        afresh,
+        last: true,
+        state: state.into(),
+        ..Default::default()
+    };
+    if copies {
+        let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+        let to = s.mailbox.add_folder(account, Some(inbox), "Copies").unwrap();
+        // (It reads the body, so it waits for the message to come whole, and copies it then.)
+        let rule = json!({"name": "Copy all", "conditions": [{"type": "bodyContains", "value": "Line of message"}], "actions": [{"type": "copyTo", "value": to}]});
+        s.run("rules.add", &rule).unwrap();
+        // The Inbox read once, empty: what comes next is new mail, which the rule copies.
+        apply_ews_mail(&mut s, EwsMailResult { pages: vec![page(Vec::new(), true, "S-0")], ..piece() }).unwrap();
+        apply_ews_mail(&mut s, EwsMailResult { pages: vec![EwsMessagePage { from: "S-0".into(), ..page(listed, false, "S-1") }], ..piece() })
+            .unwrap();
+    } else {
+        apply_ews_mail(&mut s, EwsMailResult { pages: vec![page(listed, true, "S-1")], ..piece() }).unwrap();
+    }
     s.path = Some(path.clone());
     save(&path, &s.mailbox).unwrap();
     s.loaded_budget = 256 << 10;
     const BATCH: usize = 5;
-    let batch_bytes = (BATCH * 2 * LEN) as u64 * 2;
+    let batch_bytes = (BATCH * 2 * LEN) as u64 * 2 * (1 + u64::from(copies));
     let mut fetched = 0;
     let mut most = 0;
     while fetched < MESSAGES {
@@ -102,15 +125,29 @@ fn a_long_background_download_keeps_about_the_budget_in_memory() {
     }
     // Everything came, and nothing was lost: each message reads whole, from memory or from disk.
     for n in 0..MESSAGES {
-        let id = s.mailbox.messages.values().find(|m| m.subject == format!("Report {n}")).unwrap().id;
-        assert!(!s.mailbox.message(id).unwrap().unfetched);
-        s.load_message(id).unwrap();
-        assert!(s.mailbox.message(id).unwrap().body.text.starts_with(&format!("Line of message {n:04}")));
+        let ids: Vec<Id> = s.mailbox.messages.values().filter(|m| m.subject == format!("Report {n}")).map(|m| m.id).collect();
+        assert_eq!(ids.len(), 1 + usize::from(copies), "message {n}");
+        for id in ids {
+            assert!(!s.mailbox.message(id).unwrap().unfetched);
+            s.load_message(id).unwrap();
+            assert!(s.mailbox.message(id).unwrap().body.text.starts_with(&format!("Line of message {n:04}")));
+        }
     }
     // In memory at any time: the budget and the batch just taken, not all the server had.
     let offered = (MESSAGES * 2 * LEN) as u64;
     assert!(most <= s.loaded_budget + batch_bytes, "held {most} of {offered}");
     assert!(s.resident_bytes() <= s.loaded_budget + batch_bytes, "{}", s.resident_bytes());
+}
+
+#[test]
+fn a_long_background_download_keeps_about_the_budget_in_memory() {
+    ews_download_within_budget(false);
+}
+
+/// The copies a rule makes of mail fetched whole count too (#2616).
+#[test]
+fn copies_a_rule_makes_of_a_background_download_keep_about_the_budget_in_memory() {
+    ews_download_within_budget(true);
 }
 
 /// A message let go of only in part (a file changed since the save, its body not) keeps the
@@ -256,4 +293,50 @@ fn copies_a_rule_makes_of_an_imap_download_keep_about_the_budget_in_memory() {
         },
         1,
     );
+}
+
+/// Rules that waited for their turn (#566) and copy mail when it comes: the copies, whole bodies
+/// again, count against the budget as the mail they copy does (#2616).
+#[test]
+fn copies_rules_that_waited_make_are_counted() {
+    use mailcraft_model::sync::{FolderDelta, SyncResult};
+    let mut s = Session::empty();
+    let servers = json!({"email": ME, "incoming": {"host": "imap.mail.example"}});
+    let account = s.run("account.add", &servers).unwrap()["id"].as_u64().unwrap();
+    let sync = |folders: Vec<FolderDelta>| json!({"result": SyncResult { account, folders, ..Default::default() }});
+    let inbox = |uid_seen: u32, new: Vec<Message>| FolderDelta {
+        remote: "INBOX".into(),
+        kind: FolderKind::Inbox,
+        uid_validity: 7,
+        uid_seen,
+        new,
+        complete: true,
+        ..Default::default()
+    };
+    // The Inbox read once: what comes next is new mail, which the rule copies.
+    s.run("sync.apply", &sync(vec![inbox(1, Vec::new())])).unwrap();
+    let to = s.mailbox.add_folder(account, None, "Copies").unwrap();
+    let rule =
+        json!({"name": "Invoices", "conditions": [{"type": "bodyContains", "value": "invoice"}], "actions": [{"type": "copyTo", "value": to}]});
+    s.run("rules.add", &rule).unwrap();
+    // The first body of each answer is read, and the rest wait for later answers.
+    (s.rule_work, s.rule_period) = (1, std::time::Duration::ZERO);
+    let new = (2..=4)
+        .map(|uid| {
+            let mut m = Message { uid, subject: format!("Invoice {uid}"), message_id: format!("{uid}@sender.example"), ..Default::default() };
+            // (HTML, which costs the rules work to read.)
+            m.body.html = Some(format!("<p>Your invoice {uid}.</p>").repeat(400));
+            m
+        })
+        .collect();
+    s.run("sync.apply", &sync(vec![inbox(4, new)])).unwrap();
+    let waiting = |s: &Session| s.mailbox.messages.values().filter(|m| m.rules_waiting.is_some()).count();
+    assert!(waiting(&s) > 0, "some rules wait their turn");
+    for _ in 0..3 {
+        s.run("sync.apply", &sync(Vec::new())).unwrap();
+    }
+    assert_eq!(waiting(&s), 0);
+    assert_eq!(s.mailbox.messages.values().filter(|m| m.folder == to).count(), 3, "each copied");
+    // Nothing is saved, so nothing went back to disk: all of it is counted.
+    assert_eq!(s.resident_bytes(), held(&s));
 }
