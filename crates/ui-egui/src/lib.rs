@@ -6508,6 +6508,11 @@ impl MailApp {
         }
         // A GIF that has come takes the place of the still frame pasted for it.
         web_gif::poll(self);
+        // Check the mailbox before running its rules on the first frame. Check again after
+        // control requests below, since a request can open another mailbox in this frame.
+        if self.opening.is_none() {
+            self.drop_secrets_if_replaced();
+        }
         // Rules waiting for time to read mail have their say a period's worth at a time, with or
         // without Send/Receive; the window comes back for the rest. Wait for server confirmation
         // ([`unconfirmed`]) and stop once MailCraft's local data has been removed.
