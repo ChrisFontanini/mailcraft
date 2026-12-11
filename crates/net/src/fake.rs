@@ -478,6 +478,8 @@ pub(crate) struct SmtpWorld {
     pub(crate) after_data: String,
     /// Answer every sign-in with a temporary failure ("454 4.7.0"), whatever it carries.
     pub(crate) busy_sign_in: bool,
+    /// Take a message in, and hang up without answering: the client can't know whether it went.
+    pub(crate) hang_up_after_data: bool,
     pub(crate) delivered: Vec<Delivery>,
     /// Every line received (not the messages).
     pub(crate) log: Vec<String>,
@@ -1413,6 +1415,10 @@ fn serve_smtp(stream: TcpStream, shared: Arc<Mutex<SmtpWorld>>) {
             let Some(data) = read_data(&mut reader) else { return };
             let delivery = Delivery { from: std::mem::take(&mut from), recipients: std::mem::take(&mut recipients), data };
             let mut world = shared.lock().unwrap();
+            if world.hang_up_after_data {
+                world.delivered.push(delivery);
+                return;
+            }
             if world.after_data.is_empty() {
                 world.delivered.push(delivery);
                 drop(world);

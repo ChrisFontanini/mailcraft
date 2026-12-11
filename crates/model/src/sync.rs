@@ -1379,6 +1379,11 @@ pub struct GraphMailRequest {
     /// What waits in the Outbox, sent after the drafts (R3.4.2).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<SendUp>,
+    /// `sends` go over SMTP, never through Graph (#2603): the account is a personal Microsoft
+    /// account, whose mail Microsoft bounces when it is submitted through Graph. Each goes as its
+    /// own MIME ([`SendUp::mime`]); a host that can't send it so leaves it waiting.
+    #[serde(skip_serializing_if = "is_false")]
+    pub send_by_smtp: bool,
     /// Messages to make in its folders, moved or copied here from another mailbox of the same
     /// owner's (#70).
     #[serde(skip_serializing_if = "Vec::is_empty")]

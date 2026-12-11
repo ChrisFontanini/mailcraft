@@ -14,6 +14,11 @@
 //! on its behalf, or the owner doesn't allow sending from shared mailboxes (`Mail.Send.Shared`,
 //! asked for at the first send: `sync.holdSends`), what waits is held with that reason. It is
 //! never sent from the owner's own address instead.
+//!
+//! A personal Microsoft account's Outbox goes over SMTP (#2603: Microsoft takes what such an
+//! account submits through Graph and then bounces it): the run is told so
+//! ([`GraphMailRequest::send_by_smtp`](mailcraft_model::sync::GraphMailRequest::send_by_smtp)), and
+//! each message goes as its own MIME, the draft the server has of it taken away once it has gone.
 
 use mailcraft_model::sync::{MAX_SENDS, SEND_AS_DENIED, SendDone, SendOutcome, SendUp};
 use mailcraft_model::{FolderKind, Id, Mailbox, Queued};
@@ -51,6 +56,8 @@ pub fn sends(s: &Session, account: Id) -> Vec<SendUp> {
     let exchange = kind == Some(mailcraft_model::AccountKind::Exchange);
     // A JMAP account's message always goes whole: its server keeps no draft of this program's.
     let jmap = kind == Some(mailcraft_model::AccountKind::Jmap);
+    // A personal Microsoft account's goes over SMTP (#2603): always as its own MIME.
+    let by_smtp = mb.account(account).is_some_and(sends_by_smtp);
     // (Not what waits for its Send time: due is judged here, at each run, #950.)
     let now = s.now();
     let mut waiting: Vec<_> = mb.messages_in(outbox).filter(|m| m.held.is_empty() && !m.waits_until(now) && !from_server(m)).map(|m| m.id).collect();
@@ -83,6 +90,11 @@ pub fn sends(s: &Session, account: Id) -> Vec<SendUp> {
             Some(decided)
         })
         .map(|m| match m.server_draft.as_ref().and(super::graph_drafts::draft_up_whole(&m)) {
+            // Sent over SMTP as its own bytes (#2603): the draft it was saved as (a reply or a
+            // forward made on the server) is taken away once the message has gone, as a signed
+            // one's is. Nothing of the draft goes to Graph to be sent.
+            Some(draft) if by_smtp => SendUp { message: m.id, draft: None, mime: Some(Box::new(m.clone())), discard: draft.id },
+            _ if by_smtp => SendUp { message: m.id, draft: None, mime: Some(Box::new(m.clone())), discard: String::new() },
             // A Digitally signed message goes as its own bytes (#30 R19): sending the draft the
             // server has would have Microsoft build the message again, and the signature break.
             // The draft it was saved as is taken away once it has gone.
@@ -107,6 +119,15 @@ pub fn sends(s: &Session, account: Id) -> Vec<SendUp> {
             _ => SendUp { message: m.id, draft: None, mime: Some(Box::new(m.clone())), discard: String::new() },
         })
         .collect()
+}
+
+/// Whether `account`'s Outbox goes over SMTP rather than through Graph (#2603): a personal
+/// Microsoft account kept in step through Graph (Microsoft bounces what such an account submits
+/// through Graph). Never a shared mailbox (a personal account has none), nor any other kind.
+pub fn sends_by_smtp(account: &mailcraft_model::Account) -> bool {
+    account.kind == mailcraft_model::AccountKind::Microsoft
+        && !account.is_shared()
+        && account.oauth.as_ref().is_some_and(|o| o.provider == mailcraft_model::OAuthProvider::Microsoft && o.is_personal(&account.email))
 }
 
 /// Date every message of `account` that waits in its Outbox and was never dated (`date` 0), with
