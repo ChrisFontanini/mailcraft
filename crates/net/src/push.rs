@@ -793,6 +793,13 @@ impl<'a> Push<'a> {
                 Ok(before) => before,
                 Err(e) => return stop(result, looked(), &e),
             };
+            // The copy of a sent message may be there already, put there by a run whose answer was
+            // lost: when it can't be looked for, it isn't put there blind, and waits (#2657).
+            let sent_copy = marker.is_some_and(|m| m.starts_with(mailcraft_model::sync::SENT_COPY_MARKER));
+            if sent_copy && before.is_none() {
+                result.problem(looked());
+                continue;
+            }
             if let (Some((uid_validity, uids)), Some(marker)) = (&before, marker) {
                 match self.carrying(imap, uids, marker) {
                     Ok(Some((uid, flags))) => {
@@ -828,7 +835,6 @@ impl<'a> Push<'a> {
             let date = crate::sync::imap_date_time(received);
             // Without who got a blind copy: the copy is for anyone else who can open the mailbox
             // to see too. The sender's own copy of what they sent says it, as the first try's did (#2657).
-            let sent_copy = marker.is_some_and(|m| m.starts_with(mailcraft_model::sync::SENT_COPY_MARKER));
             let options = WriteOptions { include_bcc: sent_copy, offset_minutes: mailcraft_time::local_offset_minutes(message.date) };
             // A protected message with a part sent as `binary` (#30) goes written from its parts:
             // its bytes aren't the lines an APPEND carries (RFC 3501; the BINARY extension's

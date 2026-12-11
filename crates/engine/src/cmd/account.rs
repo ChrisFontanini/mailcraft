@@ -1903,12 +1903,23 @@ fn place_ops(s: &Session, account: Id, limit: usize) -> (Vec<ImapPlace>, usize) 
         // (Not one whose text couldn't be read here: the server's original is all there is of it.)
         let whole = |m: &Message| !m.only_a_part_here() && !m.kept.as_deref().is_some_and(|k| k.failed);
         let Some(m) = mb.message(*message).filter(|m| m.account == account && m.uid == 0 && whole(m)) else { continue };
-        let Some(folder) = mb.folder(m.folder).filter(|f| f.account == account && f.kind != FolderKind::Outbox) else { continue };
-        // The copy of a sent message goes into the mailbox the folder follows, never one made for
-        // it: until it follows one, it waits (#2657).
-        if sent_copy(marker) && folder.remote.is_empty() {
-            continue;
-        }
+        let Some(here) = mb.folder(m.folder).filter(|f| f.account == account && f.kind != FolderKind::Outbox) else { continue };
+        // The copy of a sent message goes into the server's mailbox for sent mail, wherever the
+        // message is here now: moved on meanwhile, it follows the copy there once the server
+        // says where the copy is (`places_finished`), so that a copy put there before whose
+        // answer was lost is found there and none is put anywhere else. Only into the mailbox
+        // Sent Items follows, never one made for it: until it follows one, it waits. One whose
+        // Encrypted bytes aren't here would go up as the note shown in their place: it never
+        // does (#2657).
+        let folder = if sent_copy(marker) {
+            let sent = mb.folder_of_kind(account, FolderKind::Sent).and_then(|f| mb.folder(f)).filter(|f| !f.remote.is_empty());
+            match sent {
+                Some(sent) if !m.sealed_draft => sent,
+                _ => continue,
+            }
+        } else {
+            here
+        };
         count += 1;
         if out.len() >= limit || (!out.is_empty() && spent.saturating_add(m.size()) > PLACE_BYTES) {
             continue;
@@ -2482,11 +2493,13 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
     moved
 }
 
-/// The copies of sent messages waiting to go up into a folder that follows none of the mailboxes
-/// the server has, now that all of them are known: there is nowhere for them, and the messages
-/// stay where they are, on this computer only (#2657).
+/// The copies of sent messages waiting to go up when Sent Items follows none of the mailboxes the
+/// server has, now that all of them are known: there is nowhere for them, and the messages stay
+/// where they are, on this computer only (#2657).
 fn nowhere_for_sent_copies(mb: &mut Mailbox, account: Id) {
-    let untied = |mb: &Mailbox, id: Id| mb.message(id).and_then(|m| mb.folder(m.folder)).is_none_or(|f| f.remote.is_empty());
+    if mb.folder_of_kind(account, FolderKind::Sent).and_then(|f| mb.folder(f)).is_some_and(|f| !f.remote.is_empty()) {
+        return;
+    }
     let waiting: Vec<Id> = mb
         .queued
         .iter()
@@ -2494,7 +2507,6 @@ fn nowhere_for_sent_copies(mb: &mut Mailbox, account: Id) {
             Queued::PlaceMessage { account: a, message, marker, .. } if *a == account && sent_copy(marker) => Some(*message),
             _ => None,
         })
-        .filter(|id| untied(mb, *id))
         .collect();
     for id in waiting {
         sent_copy_kept_here(mb, account, id);
@@ -2700,9 +2712,19 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
             .map(|f| (f.remote.clone(), done.uid));
         let entry = waiting(mb, done.message);
         let here = mb.message(done.message).filter(|m| entry.is_some() && m.account == account && m.uid == 0).map(|m| m.folder);
+        // The copy of a sent message whose UID the server didn't say keeps waiting, until it comes
+        // down or the next run finds it by its marker: moved on here meanwhile, the message then
+        // follows it there (#2657).
+        let sent_unsaid = there.is_none()
+            && entry.and_then(|at| mb.queued.get(at)).is_some_and(|q| matches!(q, Queued::PlaceMessage { marker, .. } if sent_copy(marker)));
         match here {
             Some(folder) if folder == done.to_folder => {
-                let marker = match entry.filter(|at| *at < mb.queued.len()).map(|at| mb.queued.remove(at)) {
+                let taken = if sent_unsaid {
+                    entry.and_then(|at| mb.queued.get(at)).cloned()
+                } else {
+                    entry.filter(|at| *at < mb.queued.len()).map(|at| mb.queued.remove(at))
+                };
+                let marker = match taken {
                     Some(Queued::PlaceMessage { marker, .. }) => marker,
                     _ => String::new(),
                 };

@@ -35,11 +35,21 @@ struct Rig {
 
 impl Rig {
     fn new() -> Rig {
+        Rig::with(true)
+    }
+
+    /// With a server that says where it put an appended message (UIDPLUS) or not.
+    fn with(uidplus: bool) -> Rig {
         let imap = Fake::imap(ImapWorld {
             user: "ada@example.org".into(),
             password: PASSWORD.into(),
-            uidplus: true,
-            mailboxes: vec![mailbox("INBOX", "\\HasNoChildren", 11), mailbox("Sent", "\\HasNoChildren \\Sent", 21)],
+            uidplus,
+            can_move: true,
+            mailboxes: vec![
+                mailbox("INBOX", "\\HasNoChildren", 11),
+                mailbox("Sent", "\\HasNoChildren \\Sent", 21),
+                mailbox("Projects", "\\HasNoChildren", 31),
+            ],
             ..Default::default()
         });
         let smtp = Fake::smtp(SmtpWorld { user: "ada@example.org".into(), password: PASSWORD.into(), auth: true, ..Default::default() });
@@ -119,6 +129,24 @@ impl Rig {
             .flat_map(|m| m.messages.iter())
             .filter(|m| String::from_utf8_lossy(&m.body).contains(&needle))
             .count()
+    }
+
+    /// How many copies of the message `subject` the server's mailbox `raw` has, not deleted.
+    fn copies_in(&self, raw: &str, subject: &str) -> usize {
+        let needle = format!("Subject: {subject}\r\n");
+        let world = self.imap.world();
+        let in_it = |m: &&FakeMailbox| m.raw == raw || raw.is_empty();
+        world
+            .mailboxes
+            .iter()
+            .filter(in_it)
+            .flat_map(|m| m.messages.iter())
+            .filter(|m| !m.has("\\Deleted") && String::from_utf8_lossy(&m.body).contains(&needle))
+            .count()
+    }
+
+    fn folder_named(&self, name: &str) -> Id {
+        self.s.mailbox.folders.iter().find(|f| f.account == self.account && f.name == name).map(|f| f.id).unwrap()
     }
 
     fn delivered(&self) -> usize {
@@ -245,4 +273,63 @@ fn an_account_that_keeps_no_copy_puts_none_there_and_nothing_waits() {
     assert_eq!(rig.sync(), Vec::<String>::new());
     assert_eq!((rig.delivered(), rig.copies_there("Not kept")), (1, 0));
     assert!(rig.in_sent_items(id) && !rig.waits(id));
+}
+
+/// Moved on here while its copy waits to go up, after the server kept the copy and the answer was
+/// lost: the copy isn't put anywhere a second time, and the message follows it there (#2657).
+#[test]
+fn a_message_moved_on_while_its_copy_waits_follows_its_one_copy() {
+    for uidplus in [true, false] {
+        let mut rig = Rig::with(uidplus);
+        let id = rig.send("Filed away");
+        rig.imap.world().hang_up_after = Some("APPEND".into());
+        assert!(!rig.sync().is_empty());
+        assert_eq!(rig.copies_in("Sent", "Filed away"), 1);
+        assert!(rig.waits(id), "uidplus: {uidplus}");
+        let projects = rig.folder_named("Projects");
+        rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+        for _ in 0..2 {
+            assert_eq!(rig.sync(), Vec::<String>::new(), "uidplus: {uidplus}");
+        }
+        assert_eq!(rig.titled("Filed away"), id, "here once");
+        assert_eq!((rig.copies_in("", "Filed away"), rig.copies_in("Projects", "Filed away")), (1, 1), "uidplus: {uidplus}");
+        let m = rig.message(id);
+        assert!(m.folder == projects && m.uid != 0 && !rig.waits(id), "uidplus: {uidplus}: {:?}", (m.folder, m.uid));
+        assert_eq!(rig.delivered(), 1);
+    }
+}
+
+/// A server that doesn't say where it put the copy, and a run cut off before its copy came down:
+/// the message moved on here meanwhile follows the copy, which never shows twice (#2657).
+#[test]
+fn without_uidplus_a_copy_not_yet_come_down_is_followed_by_a_move() {
+    let mut rig = Rig::with(false);
+    let id = rig.send("No UID");
+    rig.sync_cut_after(|piece| !piece.placed.is_empty());
+    assert_eq!(rig.copies_in("Sent", "No UID"), 1);
+    let projects = rig.folder_named("Projects");
+    rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+    for _ in 0..2 {
+        assert_eq!(rig.sync(), Vec::<String>::new());
+    }
+    assert_eq!(rig.titled("No UID"), id, "here once");
+    assert_eq!((rig.copies_in("", "No UID"), rig.copies_in("Projects", "No UID")), (1, 1));
+    let m = rig.message(id);
+    assert!(m.folder == projects && m.uid != 0 && !rig.waits(id), "{:?}", (m.folder, m.uid));
+}
+
+/// A refused copy on a server without UIDPLUS goes up with the next run, found there by its
+/// marker, once.
+#[test]
+fn without_uidplus_a_refused_copy_goes_up_once() {
+    let mut rig = Rig::with(false);
+    let id = rig.send("Refused, no UID");
+    rig.imap.world().refuse = vec!["APPEND".into()];
+    assert!(!rig.sync().is_empty());
+    assert!(rig.waits(id));
+    rig.imap.world().refuse.clear();
+    for _ in 0..2 {
+        assert_eq!(rig.sync(), Vec::<String>::new());
+    }
+    rig.settled(id, "Refused, no UID");
 }
