@@ -676,7 +676,9 @@ fn file_sent(
                     let (uid_validity, uid) = appended.map_or((0, 0), |a| (a.uid_validity, a.uid));
                     let flags = RemoteFlags { read: true, uid, ..Default::default() };
                     let to_folder = sent_items.unwrap_or_default();
-                    result.placed.push(Placed { message: message.id, to_folder, uid, uid_validity, flags, original: false });
+                    // Whether it went up as the bytes it went as (a signed or encrypted one, #30).
+                    let original = mailcraft_mime_model::writes_original(message);
+                    result.placed.push(Placed { message: message.id, to_folder, uid, uid_validity, flags, original });
                 }
             }
             Err(e) => {

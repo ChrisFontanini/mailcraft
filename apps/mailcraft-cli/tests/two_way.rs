@@ -1034,3 +1034,15 @@ fn mail_from_this_computer_sent_from_the_outbox_with_send_again_is_in_sent_items
     assert!(r.s.mailbox.queued.is_empty(), "{:?}", r.s.mailbox.queued);
     assert_eq!(r.waiting(), 0);
 }
+
+/// The copy of a signed message put in Sent by the run that sent it is its signed bytes as they
+/// were, and is said to be: the mailbox knows the server has them (#2657 review).
+#[test]
+fn an_imap_sent_copy_of_signed_bytes_is_said_to_be_the_original() {
+    let mut r = Rig::new(true, true);
+    let (id, request) = signed_plans(&mut r, false);
+    let result = mailcraft_net::sync(&request);
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(r.imap.world().mailbox("Sent Items").messages.iter().any(|copy| copy.body.ends_with(SIGNED_PLANS)));
+    assert_eq!(result.placed.iter().filter(|p| p.message == id).map(|p| p.original).collect::<Vec<_>>(), [true]);
+}
