@@ -1807,7 +1807,7 @@ impl Session {
         self.rev += 1;
         self.dirty = true;
         if stands {
-            self.keep_through_read_marks(&[], rev_before, counts_before);
+            self.keep_through_read_marks(&[], rev_before, counts_before, true);
         }
     }
 
@@ -2612,8 +2612,9 @@ impl Session {
         let rev_before = self.rev;
         self.rev += 1;
         if carried {
-            self.keep_through_read_marks(&[id], rev_before, counts_before);
+            self.keep_through_read_marks(&[id], rev_before, counts_before, true);
         }
+        self.keep_thread_index(rev_before);
     }
 
     /// Message `id`, just opened: the header lines this version reads by name that an earlier
@@ -2636,19 +2637,30 @@ impl Session {
         if !lifted.lift_working() {
             return;
         }
+        // A newly available header can affect a search or the displayed size of an older
+        // message. Folder counts and conversation grouping never read these headers.
+        let list_stands = light
+            && self.view.filter == Filter::All
+            && mailcraft_model::search::Query::parse(&self.view.search).is_empty()
+            && self.list_cache.as_ref().is_some_and(|cache| cache.key == self.list_key())
+            && old.list_size() == lifted.list_size();
         let Ok(m) = self.mailbox.message_mut(id) else { return };
         (m.headers, m.header_block) = (lifted.headers, lifted.header_block);
         self.dirty = true;
+        let rev_before = self.rev;
+        self.rev += 1;
         if light {
             self.hold([&old]);
+            let counts_before = self.counts_cache.as_ref().map(|(_, counts)| counts.clone());
+            self.keep_through_read_marks(&[], rev_before, counts_before, list_stands);
+            self.keep_thread_index(rev_before);
         }
-        self.rev += 1;
     }
 
     /// The list, the counts and the conversation stand through the read marks of `changed`
     /// ([`Session::list_stands`]), with the rows' and the folders' unread counts put right,
-    /// under the revision after them. Only what was of the mailbox as it was before them
-    /// (`rev_before`, the revision the command ran under) is carried over: counts or a
+    /// under the revision after them. The list is carried only if `keep_list` is set.
+    /// Only caches from `rev_before` are carried over. Counts or a
     /// conversation left from an earlier revision, which a command that is no step of the
     /// history changed the mailbox past, stay behind it and are worked out afresh when asked.
     /// And of the counts, only those that stood before the command ran (`counts_before`): counts
@@ -2656,11 +2668,13 @@ impl Session {
     /// (Undo and Redo show what they select again, which builds the list, and so the counts, for
     /// a message listed under its open conversation), already have them, and would have them
     /// twice; they are let go of, to be counted again when asked.
-    fn keep_through_read_marks(&mut self, read: &[Id], rev_before: u64, counts_before: Option<Arc<crate::counts::FolderCounts>>) {
-        let key = self.list_key();
+    fn keep_through_read_marks(&mut self, read: &[Id], rev_before: u64, counts_before: Option<Arc<crate::counts::FolderCounts>>, keep_list: bool) {
+        let key = keep_list.then(|| self.list_key());
         let rev = self.rev;
         let mb = &self.mailbox;
-        if let Some(cache) = &mut self.list_cache {
+        if let Some(key) = key
+            && let Some(cache) = &mut self.list_cache
+        {
             let marked: HashSet<Id> = read.iter().copied().collect();
             // The rows found first: the rows are this list's own to change only when one is
             // to be (a copy of all of them, while the window holds them too).
@@ -2689,9 +2703,11 @@ impl Session {
             && let Some((at, counts)) = &mut self.counts_cache
             && *at == (rev_before, mb.messages.len())
         {
-            let counts = Arc::make_mut(counts);
-            for m in read.iter().filter_map(|id| mb.message(*id)) {
-                counts.read_changed(m.folder, m.account, m.gmail_category, m.read);
+            if !read.is_empty() {
+                let counts = Arc::make_mut(counts);
+                for m in read.iter().filter_map(|id| mb.message(*id)) {
+                    counts.read_changed(m.folder, m.account, m.gmail_category, m.read);
+                }
             }
             *at = (rev, mb.messages.len());
         }
@@ -5438,7 +5454,7 @@ impl Session {
                     // The counts that stood before the command, while nothing counted again as it ran.
                     let stood = counts_before.as_ref().map(Arc::as_ptr);
                     if let Some(read) = &read_marks {
-                        self.keep_through_read_marks(read, rev_before, counts_before);
+                        self.keep_through_read_marks(read, rev_before, counts_before, true);
                     } else {
                         drop(counts_before);
                     }
