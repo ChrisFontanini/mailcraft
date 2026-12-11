@@ -64,7 +64,13 @@ impl SmtpRoute {
 /// Send what waits over SMTP, putting what became of each into `out` (one that wasn't tried isn't
 /// there, and waits). An error is why nothing (more) could be sent this run: it is said, and it
 /// never stops the rest of the Graph run.
-pub(super) fn sends(graph: &Graph<'_>, route: &SmtpRoute, sends: &[SendUp], out: &mut Vec<SendDone>) -> Result<(), NetError> {
+pub(super) fn sends(
+    graph: &Graph<'_>,
+    route: &SmtpRoute,
+    sends: &[SendUp],
+    out: &mut Vec<SendDone>,
+    errors: &mut Vec<String>,
+) -> Result<(), NetError> {
     let sends: Vec<&SendUp> = sends.iter().take(MAX_SENDS).collect();
     if sends.is_empty() {
         return Ok(());
@@ -95,16 +101,37 @@ pub(super) fn sends(graph: &Graph<'_>, route: &SmtpRoute, sends: &[SendUp], out:
         }
     };
     let mut stopped: Option<NetError> = None;
+    let mut no_receipt = false;
     for send in &sends {
         // Only its own bytes go this way: one without them waits (never sent through Graph).
         let Some(message) = send.mime.as_deref() else {
             log::info!("graph sending over SMTP: a message came without its MIME; it waits");
             continue;
         };
+        // What can't go as it is never goes (whatever host made the request): held, never sent
+        // in part, unsigned or in the clear (#653, #30), as over IMAP's SMTP and through Graph.
+        if let Some(why) = cant_go(message) {
+            out.push(done(send.message, SendOutcome::Held { lost: false, why: why.to_string() }));
+            continue;
+        }
+        // A draft the server made of it whose id never came back is found by its marker first:
+        // the message never goes while that can't be known, so no draft is left behind it.
+        let discard = match draft_to_take_away(graph, send) {
+            Ok(discard) => discard,
+            Err(e) => {
+                log::info!("graph sending over SMTP: the draft of a message couldn't be looked for; it waits");
+                errors.push(format!("{}: {e}", mailcraft_i18n::said!("Mail waits to be sent: its draft on the server couldn't be found")));
+                continue;
+            }
+        };
         let message = crate::send::dated(message);
         let mut went = Vec::new();
         let mut receipt = false;
         let result = deliver_all(&mut smtp, account, &message, &mut went, &mut receipt);
+        // A delivery receipt the server can't give is said, and is not a failure of the send.
+        if message.delivery_receipt && !receipt && (result.is_ok() || !went.is_empty()) {
+            no_receipt = true;
+        }
         let mut done = done(send.message, SendOutcome::Waits);
         // Those Bcc recipients who had their message are remembered, and a retry gives them no more.
         done.blind_sent = went;
@@ -113,13 +140,13 @@ pub(super) fn sends(graph: &Graph<'_>, route: &SmtpRoute, sends: &[SendUp], out:
                 done.outcome = SendOutcome::Sent;
                 // The draft it was saved as goes now that the message has: one that can't be taken
                 // away is named, and goes with the next run as any other delete.
-                if !send.discard.is_empty() {
-                    match super::send::discard(graph, &send.discard) {
+                if !discard.is_empty() {
+                    match super::send::discard(graph, &discard) {
                         Ok(true) => {}
-                        Ok(false) => done.draft_left = send.discard.clone(),
+                        Ok(false) => done.draft_left = discard.clone(),
                         Err(e) => {
                             log::info!("graph sending over SMTP: the draft of a message sent couldn't be taken away ({e}); it goes next run");
-                            done.draft_left = send.discard.clone();
+                            done.draft_left = discard.clone();
                         }
                     }
                 }
@@ -144,6 +171,9 @@ pub(super) fn sends(graph: &Graph<'_>, route: &SmtpRoute, sends: &[SendUp], out:
     if stopped.is_none() {
         smtp.get_mut().leave();
         let _ = smtp.quit();
+    }
+    if no_receipt {
+        errors.push(mailcraft_i18n::said!("Mail went without a delivery receipt: Outlook.com's mail server doesn't offer them").to_string());
     }
     let sent = out.iter().filter(|d| d.outcome == SendOutcome::Sent).count();
     log::info!("graph sending over SMTP: {sent} of {} messages sent", sends.len());
@@ -177,4 +207,27 @@ fn kind_of(outcome: &SendOutcome) -> &'static str {
 
 fn done(message: mailcraft_model::Id, outcome: SendOutcome) -> SendDone {
     SendDone { message, outcome, draft: None, draft_left: String::new(), blind_sent: Vec::new() }
+}
+
+/// Why `message` can't go as it is, when it can't: only part of it here, or to be Digitally signed
+/// or Encrypted and not (an Encrypt asked for with no key decided included).
+fn cant_go(message: &mailcraft_model::Message) -> Option<&'static str> {
+    if message.only_a_part_here() {
+        Some("it isn't downloaded yet")
+    } else if mailcraft_mime_model::signature_missing(message) {
+        Some(mailcraft_mime::NOT_SIGNED)
+    } else if mailcraft_mime_model::encryption_missing(message) || (message.encrypt == Some(true) && message.encrypt_with.is_none()) {
+        Some(mailcraft_mime::NOT_ENCRYPTED)
+    } else {
+        None
+    }
+}
+
+/// The id of the draft to take away once `send` has gone: the one named, else the one in Drafts
+/// that carries its marker (a make whose answer was lost), else none.
+fn draft_to_take_away(graph: &Graph<'_>, send: &SendUp) -> Result<String, NetError> {
+    if !send.discard.is_empty() || !super::drafts::marker_ok(&send.discard_marker) {
+        return Ok(send.discard.clone());
+    }
+    Ok(super::drafts::look(graph, &send.discard_marker)?.map(|(id, _)| id).unwrap_or_default())
 }

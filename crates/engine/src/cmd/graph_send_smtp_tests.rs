@@ -94,3 +94,16 @@ fn only_a_personal_microsoft_account_kept_in_step_through_graph_sends_over_smtp(
     let unknown = mailcraft_model::Account { email: "ada@outlook.com".into(), oauth: Some(OAuth::default()), ..a };
     assert!(super::graph_send::sends_by_smtp(&unknown));
 }
+
+/// A draft the server made whose id never came back (the answer to its make was lost) is named by
+/// its marker, for the run to find and take away once the message has gone.
+#[test]
+fn a_server_draft_whose_id_never_came_back_is_named_by_its_marker() {
+    let (mut s, account) = session(Directory::Personal);
+    let id = queue_reply(&mut s, account, true);
+    s.mailbox.message_mut(id).unwrap().server = None;
+    let request = super::graph_mail::graph_mail_request(&s, account).unwrap();
+    let up = request.sends.iter().find(|up| up.message == id).cloned().unwrap();
+    assert!(up.draft.is_none() && up.mime.is_some() && up.discard.is_empty(), "{up:?}");
+    assert_eq!(up.discard_marker, "mailcraft-draft-t-1-1");
+}

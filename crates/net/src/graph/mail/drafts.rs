@@ -118,7 +118,7 @@ pub(super) fn drafts(graph: &Graph<'_>, drafts: &[DraftUp], out: &mut Vec<DraftD
     Ok(())
 }
 
-fn marker_ok(marker: &str) -> bool {
+pub(super) fn marker_ok(marker: &str) -> bool {
     !marker.is_empty() && marker.len() <= MAX_MARKER && marker.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 

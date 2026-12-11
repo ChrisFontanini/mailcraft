@@ -491,11 +491,17 @@ fn folders_in(
     if request.send_by_smtp {
         match smtp {
             Some(route) => {
-                if let Err(e) = smtp_send::sends(graph, route, sends, &mut out.sent) {
-                    out.errors.push(format!("Couldn't send through Outlook.com's mail server: {e}"));
+                if let Err(e) = smtp_send::sends(graph, route, sends, &mut out.sent, &mut out.errors) {
+                    out.errors.push(format!("{}: {e}", mailcraft_i18n::said!("Couldn't send through Outlook.com's mail server")));
                 }
             }
-            None if !sends.is_empty() => log::info!("graph sending: the mail to send goes over SMTP, and there is no way to this run; it waits"),
+            None if !sends.is_empty() => {
+                log::info!("graph sending: the mail to send goes over SMTP, and there is no way to this run; it waits");
+                out.errors.push(
+                    mailcraft_i18n::said!("Mail waits to be sent: there's no permission to send it through Outlook.com's mail server this run")
+                        .to_string(),
+                );
+            }
             None => {}
         }
     } else if let Err(e) = send::sends(graph, sends, &mut out.sent) {

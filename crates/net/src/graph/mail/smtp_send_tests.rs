@@ -53,7 +53,7 @@ fn message(id: u64) -> Message {
 }
 
 fn up(m: Message, discard: &str) -> SendUp {
-    SendUp { message: m.id, draft: None, mime: Some(Box::new(m)), discard: discard.into() }
+    SendUp { message: m.id, draft: None, mime: Some(Box::new(m)), discard: discard.into(), ..Default::default() }
 }
 
 fn run(server: &StandIn, smtp: Option<&SmtpRoute>, sends: Vec<SendUp>) -> GraphMailResult {
@@ -105,6 +105,8 @@ fn without_a_token_for_smtp_the_outbox_waits_and_nothing_goes_through_graph() {
     let all = run(&server, None, vec![up(message(5), "")]);
     assert!(all.sent.is_empty(), "{:?}", all.sent);
     assert!(server.state().sent.is_empty(), "nothing sent through Graph");
+    // And the run says why it waits.
+    assert!(all.errors.iter().any(|e| e.starts_with("Mail waits to be sent")), "{:?}", all.errors);
 }
 
 /// I7: a message that didn't go keeps its server draft.
@@ -237,4 +239,70 @@ fn a_work_accounts_outbox_still_goes_through_graph() {
     assert_eq!(only(&all).outcome, SendOutcome::Sent, "{:?}", all.errors);
     assert_eq!(server.state().sent.iter().map(|s| s.how.as_str()).collect::<Vec<_>>(), ["sendMail"]);
     assert_eq!(smtp.world().connections, 0, "nothing over SMTP");
+}
+
+/// What can't go as it is never goes this way either, whatever host made the request: only part of
+/// it here, to be Digitally signed and not signed, to be Encrypted and not (with no key decided
+/// too). Held with why; nothing reaches the server.
+#[test]
+fn what_cant_go_as_it_is_is_held_and_never_handed_over() {
+    let server = StandIn::start().unwrap();
+    let smtp = Fake::smtp(world());
+    let key = mailcraft_model::signing::SigningKey::new(mailcraft_model::digital_signature::SignatureFormat::Smime, &"AB".repeat(32), "Ada").unwrap();
+    let partial = Message { unfetched: true, ..message(5) };
+    let unsigned = Message { sign_with: Some(key), ..message(6) };
+    let clear = Message { encrypt: Some(true), encrypt_with: None, ..message(7) };
+    let all = run(&server, Some(&route(&smtp)), vec![up(partial, ""), up(unsigned, ""), up(clear, "")]);
+    let why = |id: u64| match all.sent.iter().find(|d| d.message == id).map(|d| d.outcome.clone()) {
+        Some(SendOutcome::Held { lost: false, why }) => why,
+        other => panic!("{id}: {other:?}"),
+    };
+    assert!(why(5).contains("downloaded"));
+    assert_eq!(why(6), mailcraft_mime::NOT_SIGNED);
+    assert_eq!(why(7), mailcraft_mime::NOT_ENCRYPTED);
+    assert!(smtp.world().delivered.is_empty(), "nothing handed over");
+    assert!(server.state().sent.is_empty());
+}
+
+/// I7: a draft the server made whose id never came back is found by its marker before the message
+/// goes, and taken away after.
+#[test]
+fn a_server_draft_whose_id_never_came_back_is_found_by_its_marker_and_taken_away() {
+    const MARKER: &str = "mailcraft-draft-t-5-1";
+    let server = StandIn::start().unwrap();
+    let drafts = server.state().well_known("drafts");
+    let draft = server.state().mailbox.add(&drafts, "Rota", NOW);
+    server.state().mailbox.update(&draft, |d| {
+        d.draft = true;
+        d.extended = vec![(super::up::MARKER.into(), MARKER.into())];
+    });
+    let smtp = Fake::smtp(world());
+    let send = SendUp { discard_marker: MARKER.into(), ..up(message(5), "") };
+    let all = run(&server, Some(&route(&smtp)), vec![send.clone()]);
+    assert_eq!(only(&all).outcome, SendOutcome::Sent, "{:?}", all.errors);
+    assert!(!server.state().mailbox.messages.contains_key(&draft), "the draft is gone");
+    // None there (the make never landed): it goes, nothing to take away.
+    let smtp = Fake::smtp(world());
+    let all = run(&server, Some(&route(&smtp)), vec![send.clone()]);
+    assert_eq!(only(&all).outcome, SendOutcome::Sent, "{:?}", all.errors);
+    // A marker of no shape is never put in a request: it goes, nothing looked for.
+    let smtp = Fake::smtp(world());
+    let odd = SendUp { discard_marker: "x' or 1 eq 1".into(), ..up(message(6), "") };
+    let all = run(&server, Some(&route(&smtp)), vec![odd]);
+    assert_eq!(only(&all).outcome, SendOutcome::Sent, "{:?}", all.errors);
+}
+
+/// A delivery receipt Outlook.com's server can't give is said, and the message still goes.
+#[test]
+fn a_delivery_receipt_that_cant_be_asked_for_is_said() {
+    let server = StandIn::start().unwrap();
+    let smtp = Fake::smtp(world());
+    let all = run(&server, Some(&route(&smtp)), vec![up(Message { delivery_receipt: true, ..message(5) }, "")]);
+    assert_eq!(only(&all).outcome, SendOutcome::Sent);
+    assert!(all.errors.iter().any(|e| e.contains("without a delivery receipt")), "{:?}", all.errors);
+    // Offered: nothing said.
+    let smtp = Fake::smtp(SmtpWorld { offer_dsn: true, ..world() });
+    let all = run(&server, Some(&route(&smtp)), vec![up(Message { delivery_receipt: true, ..message(6) }, "")]);
+    assert_eq!(only(&all).outcome, SendOutcome::Sent);
+    assert!(all.errors.is_empty(), "{:?}", all.errors);
 }

@@ -359,6 +359,11 @@ pub struct SendUp {
     /// server build it again), and the draft is taken away once it has gone. Empty otherwise.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub discard: String,
+    /// A personal Microsoft account's message sent over SMTP (#2603) whose draft on the server was
+    /// made and its id never came back: the draft's marker, by which the run finds it in Drafts
+    /// before the message goes, to take it away after. Empty otherwise.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub discard_marker: String,
 }
 
 /// What became of a message sent.
