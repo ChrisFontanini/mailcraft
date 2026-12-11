@@ -180,10 +180,10 @@ pub struct Folder {
     /// file from before has none.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "crate::sync::lenient")]
     pub place_before_move: Option<u32>,
-    /// A level of the IMAP hierarchy that has no mailbox of its own, as the listing says
-    /// ([`crate::sync::ListedFolder::holds_only`]). It cannot receive mail or new folders, and
-    /// only local-only folders are barred from being moved into it ([`HOLDS_ONLY`]). Server-listed
-    /// folders can still be placed here according to the listing.
+    /// A grouping folder in the IMAP hierarchy with no mailbox of its own
+    /// ([`crate::sync::ListedFolder::holds_only`]). Users cannot create folders here, move
+    /// local-only folders here, or move or copy mail here ([`HOLDS_ONLY`]). IMAP sync can add
+    /// or move server-listed child folders here to match the server's listing.
     #[serde(skip_serializing_if = "is_false", deserialize_with = "crate::sync::lenient_or_default")]
     pub holds_only: bool,
 }
