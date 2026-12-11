@@ -316,6 +316,19 @@ impl MailApp {
                     // in memory whether or not it may be remembered.)
                     if let Some(kept) = self.graph_tokens.get_mut(&account) {
                         kept.refresh = tokens.refresh.clone();
+                    } else if !self.tokens.contains_key(&account) {
+                        // (Neither has it, a sign-in not remembered whose Graph tokens went: its
+                        // refresh token alone is kept here, in memory, so that what runs next
+                        // starts from it and opens no second page. Never its access token, which
+                        // was for this page's permissions alone.)
+                        let refresh_only = Tokens {
+                            refresh: tokens.refresh.clone(),
+                            name: tokens.name.clone(),
+                            email: tokens.email.clone(),
+                            tenant: tokens.tenant.clone(),
+                            ..Default::default()
+                        };
+                        self.graph_tokens.insert(account, refresh_only);
                     }
                 }
                 log::info!("sync: the owner allowed what his older sign-in lacked; the next jobs find out");

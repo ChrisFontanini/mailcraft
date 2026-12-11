@@ -204,3 +204,41 @@ fn a_run_that_couldnt_ask_leaves_the_wait_and_another_mailbox_forgets_it() {
     app.drop_secrets_if_replaced();
     assert!(!app.smtp_send_waiting(owner));
 }
+
+/// A sign-in that isn't remembered and whose Graph tokens went (a 401 elsewhere): the page's yes
+/// keeps its refresh token in memory, and the Send/Receive it starts goes with it, never opening a
+/// second page.
+#[test]
+fn after_the_yes_with_no_tokens_kept_the_retry_goes_with_the_pages_refresh_token() {
+    let (mut app, owner, _, consent) = window();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    app.dialog = None;
+    // Nothing kept for it any more, and nothing remembered.
+    app.tokens.remove(&owner);
+    app.graph_tokens.remove(&owner);
+    *consent.lock().unwrap() = false;
+    let refreshes: Arc<Mutex<Vec<String>>> = Default::default();
+    let seen = refreshes.clone();
+    app.services.graph = Some(Box::new(move |req: GraphRequest| {
+        seen.lock().unwrap().push(req.refresh.clone());
+        let (tx, rx) = mpsc::channel();
+        if let Some(pieces) = req.mail_pieces.clone() {
+            let _ = pieces.send(GraphMailResult { account: req.account.id, email: req.account.email.clone(), ..Default::default() });
+        }
+        tx.send(GraphResult { account: req.account.id, smtp_allowed: true, ..Default::default() }).unwrap();
+        rx
+    }));
+    let pages = Arc::new(Mutex::new(0));
+    let opened = pages.clone();
+    app.services.sign_in = Some(Box::new(move |_| {
+        *opened.lock().unwrap() += 1;
+        mpsc::channel().1
+    }));
+    let tokens = Tokens { access: "page-access".into(), refresh: "ref-2".into(), email: OWNER.into(), ..Default::default() };
+    app.sync_signed_in(owner, Ok(tokens), None);
+    drive(&mut app);
+    assert_eq!(refreshes.lock().unwrap().as_slice(), ["ref-2"], "the retry goes with the page's refresh token");
+    assert_eq!(*pages.lock().unwrap(), 0, "no second page");
+    assert!(app.graph_tokens.get(&owner).is_some_and(|t| t.access.is_empty()), "never the page's access token");
+}
