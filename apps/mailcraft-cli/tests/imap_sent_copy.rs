@@ -686,3 +686,65 @@ fn a_copy_whose_append_always_drops_the_connection_neither_retries_for_ever_nor_
     assert!(appends(&rig) <= 4, "{}", appends(&rig));
     assert_eq!(kept_here_said(&said, "Always dropped"), 1, "{said:?}");
 }
+
+/// ...and one moved off the account while its copy waits, then copied back into Sent Items: the
+/// copy made there is the owner's, never deleted as the one that waited, and is there once, also
+/// when the first copy got there after all (#2657 review).
+#[test]
+fn a_message_moved_off_the_account_and_copied_back_while_its_copy_waits_is_there_once() {
+    for arrived in [false, true] {
+        let mut rig = Rig::new();
+        let id = rig.send("Copied back");
+        if arrived {
+            rig.imap.world().hang_up_after = Some("APPEND".into());
+        } else {
+            rig.imap.world().refuse = vec!["APPEND".into()];
+        }
+        rig.sync();
+        rig.imap.world().refuse.clear();
+        let home = rig.s.mailbox.add_account(mailcraft_model::Account { name: "This computer".into(), ..Default::default() });
+        let local = rig.s.mailbox.folder_of_kind(home, FolderKind::Inbox).unwrap();
+        rig.s.run("mail.move", &json!({"id": id, "folder": local})).unwrap();
+        let sent = rig.s.mailbox.folder_of_kind(rig.account, FolderKind::Sent).unwrap();
+        rig.s.run("mail.copy", &json!({"id": id, "folder": sent})).unwrap();
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            said.extend(rig.sync());
+        }
+        let case = format!("arrived: {arrived}: {said:?}");
+        assert_eq!((rig.here("Copied back"), rig.copies_in("", "Copied back"), rig.copies_in("Sent", "Copied back")), (1, 1, 1), "{case}");
+        let copy = rig.titled("Copied back");
+        let m = rig.message(copy);
+        assert!(m.folder == sent && m.uid != 0 && !rig.waits(copy), "{case}");
+        assert_eq!(rig.message(id).folder, local);
+        assert!(said.iter().all(|e| !e.contains("could not be matched")), "{case}");
+    }
+}
+
+/// ...and one whose move off the account is undone: back where it was, its copy is there once.
+#[test]
+fn a_message_whose_move_off_the_account_is_undone_while_its_copy_waits_is_there_once() {
+    for arrived in [false, true] {
+        let mut rig = Rig::new();
+        let id = rig.send("Undone");
+        if arrived {
+            rig.imap.world().hang_up_after = Some("APPEND".into());
+        } else {
+            rig.imap.world().refuse = vec!["APPEND".into()];
+        }
+        rig.sync();
+        rig.imap.world().refuse.clear();
+        let home = rig.s.mailbox.add_account(mailcraft_model::Account { name: "This computer".into(), ..Default::default() });
+        let local = rig.s.mailbox.folder_of_kind(home, FolderKind::Inbox).unwrap();
+        rig.s.run("mail.move", &json!({"id": id, "folder": local})).unwrap();
+        rig.s.run("edit.undo", &json!({})).unwrap();
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            said.extend(rig.sync());
+        }
+        let case = format!("arrived: {arrived}: {said:?}");
+        assert_eq!((rig.here("Undone"), rig.copies_in("", "Undone"), rig.copies_in("Sent", "Undone")), (1, 1, 1), "{case}");
+        let m = rig.message(id);
+        assert!(rig.in_sent_items(id) && m.uid != 0 && !rig.waits(id), "{case}");
+    }
+}

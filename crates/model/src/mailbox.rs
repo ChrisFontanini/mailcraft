@@ -3394,7 +3394,22 @@ impl Mailbox {
             return;
         }
         let marker = self.place_marker(id, "");
+        let marker = self.sent_copy_marker(id, account, marker);
         self.queued.push(Queued::PlaceMessage { account, message: id, marker, copy: false, from: None, tries: 0 });
+    }
+
+    /// The marker `id` goes up to `account` with: `marker`, unless it is the message, or a copy of
+    /// the message, whose copy of what was sent waited when it went off that account. That copy may
+    /// be in the account's Sent Items: it is no longer deleted ([`Mailbox::sent_copy_back`]), and
+    /// this one goes up as that copy, found there first and followed wherever it lies; a signed
+    /// one's only as the signed bytes it went as (#2657 review).
+    fn sent_copy_marker(&mut self, id: Id, account: Id, marker: String) -> String {
+        if !self.sent_copy_back(id, account) {
+            return marker;
+        }
+        let signed = self.message(id).is_some_and(|m| m.sent_signed);
+        let start = if signed { crate::sync::SENT_SIGNED_COPY_MARKER } else { crate::sync::SENT_COPY_MARKER };
+        marker.replacen("mailcraft-place-", start, 1)
     }
 
     /// `id` leaves its account (deleted for good, moved out of it) while the copy of what was sent
@@ -3612,17 +3627,7 @@ impl Mailbox {
             let from = waited.unwrap_or(here_only.then_some(m.folder));
             self.place_called_off(id, to_account, waits);
             let marker = self.place_marker(id, source.as_ref().map_or("", |s| s.id.as_str()));
-            // Back into the account it was sent from, while the copy of what was sent may be in
-            // its Sent Items: that copy is no longer deleted, and the copy waits to go up as it
-            // did, found there first and followed by the message wherever it lies (#2657 review).
-            // A signed one's goes up only as the signed bytes it went as, as before (#2657 review).
-            let marker = if self.sent_copy_back(id, to_account) {
-                let signed = self.message(id).is_some_and(|m| m.sent_signed);
-                let start = if signed { crate::sync::SENT_SIGNED_COPY_MARKER } else { crate::sync::SENT_COPY_MARKER };
-                marker.replacen("mailcraft-place-", start, 1)
-            } else {
-                marker
-            };
+            let marker = self.sent_copy_marker(id, to_account, marker);
             let (uid, synced) = self.imap_side(id, folder, to_account, remote, waits)?;
             let m = self.message_mut(id)?;
             // Being moved out of where it lay first, it goes on being moved out of there.
@@ -3752,6 +3757,7 @@ impl Mailbox {
             hold_if_put_in_outbox(&mut copy, self.is_imap_outbox(folder));
             let new = self.add_message(copy)?;
             let marker = self.place_marker(new, &source);
+            let marker = self.sent_copy_marker(new, to_account, marker);
             self.queued.push(Queued::PlaceMessage { account: to_account, message: new, marker, copy: true, from: None, tries: 0 });
             return Ok(new);
         }
