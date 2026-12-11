@@ -978,6 +978,11 @@ pub struct SyncResult {
     /// for first. Each waits for the next run, a few runs at most (#2657).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub deferred: Vec<Id>,
+    /// Copies of sent messages whose try ended where the server may have kept them all the same:
+    /// the line went during or after the APPEND (#2657 review). Each is also in `deferred`, or
+    /// waits from the run that sent it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub maybe_placed: Vec<Id>,
     /// What became of [`SyncRequest::gmail_moves`]: the moves Gmail took (#911). One that isn't
     /// here failed (see `errors`) or wasn't tried, and is asked for again next time.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1067,6 +1072,7 @@ impl SyncResult {
             + self.placed.len()
             + self.unplaced.len()
             + self.deferred.len()
+            + self.maybe_placed.len()
             + self.gmail_moved.len()
     }
 
@@ -1116,6 +1122,7 @@ impl SyncResult {
             placed: _,
             unplaced: _,
             deferred: _,
+            maybe_placed: _,
             gmail_moved: _,
             gmail_refused: _,
             gmail_unsent: _,
@@ -1164,6 +1171,7 @@ impl SyncResult {
         self.placed.extend(later.placed);
         self.unplaced.extend(later.unplaced);
         self.deferred.extend(later.deferred);
+        self.maybe_placed.extend(later.maybe_placed);
         self.gmail_moved.extend(later.gmail_moved);
         self.gmail_refused.extend(later.gmail_refused);
         self.gmail_unsent = self.gmail_unsent.saturating_add(later.gmail_unsent);

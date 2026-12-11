@@ -1456,6 +1456,9 @@ pub struct Session {
     /// as new as the first (#566). Let go of with the run's last piece (an Inbox pass's: its own),
     /// a run that ends without it ([`Session::end_run_unfinished`]), an undo, or another mailbox.
     pub(crate) run_had: std::collections::HashMap<Id, std::collections::HashSet<String>>,
+    /// Copies of sent messages given up on after a try the server may have kept (#2657 review),
+    /// by account: the owner is told at the run's last piece of each that hasn't come down by then.
+    pub(crate) sent_copies_given_up: std::collections::HashMap<Id, Vec<Id>>,
     /// Messages of Microsoft and JMAP accounts the server wouldn't give whole this session (or, for
     /// JMAP, said it no longer has), by account and server id: the background passes them over
     /// (opening one still asks). Never saved.
@@ -1860,6 +1863,7 @@ impl Session {
             ews_run_cut: Default::default(),
             ews_run_read: Default::default(),
             run_had: Default::default(),
+            sent_copies_given_up: Default::default(),
             graph_unfetchable: Default::default(),
             kept_for_now: Default::default(),
             openings: 0,

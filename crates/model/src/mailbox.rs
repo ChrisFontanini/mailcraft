@@ -1284,6 +1284,11 @@ pub enum Queued {
         /// it is given up on before it can wait, or go up again, for ever (#2657).
         #[serde(default, skip_serializing_if = "is_zero_u8")]
         tries: u8,
+        /// Of the copy of a sent message: a try of it ended where the server may have kept it
+        /// all the same (the line went during or after its APPEND). Given up on, it is then
+        /// still looked for by its marker ([`Message::placed`]), never forgotten (#2657 review).
+        #[serde(default, skip_serializing_if = "is_false")]
+        stored: bool,
     },
 }
 
@@ -3396,7 +3401,7 @@ impl Mailbox {
         }
         let marker = self.place_marker(id, "");
         let marker = self.sent_copy_marker(id, account, marker);
-        self.queued.push(Queued::PlaceMessage { account, message: id, marker, copy: false, from: None, tries: 0 });
+        self.queued.push(Queued::PlaceMessage { account, message: id, marker, copy: false, from: None, tries: 0, stored: false });
     }
 
     /// The marker `id` goes up to `account` with: `marker`, unless it is the message, or a copy of
@@ -3655,7 +3660,7 @@ impl Mailbox {
             m.server = None;
             crate::auth_results::forget_stamps(m);
             m.lies_in(folder, to_account, uid, synced);
-            self.queued.push(Queued::PlaceMessage { account: to_account, message: id, marker, copy: false, from, tries: 0 });
+            self.queued.push(Queued::PlaceMessage { account: to_account, message: id, marker, copy: false, from, tries: 0, stored: false });
             return Ok(true);
         }
         if !self.is_graph(from_account) {
@@ -3770,7 +3775,7 @@ impl Mailbox {
             let new = self.add_message(copy)?;
             let marker = self.place_marker(new, &source);
             let marker = self.sent_copy_marker(new, to_account, marker);
-            self.queued.push(Queued::PlaceMessage { account: to_account, message: new, marker, copy: true, from: None, tries: 0 });
+            self.queued.push(Queued::PlaceMessage { account: to_account, message: new, marker, copy: true, from: None, tries: 0, stored: false });
             return Ok(new);
         }
         if from_account != to_account && self.puts_on_server(to_account) {

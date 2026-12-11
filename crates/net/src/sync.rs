@@ -692,6 +692,9 @@ fn file_sent(
                     // The connection went while the copy was on its way: it may have arrived all
                     // the same. Should it show, it is this message's, not another one. The ones
                     // after it never set out: those with a marker wait to go up.
+                    if !message.placed.is_empty() {
+                        result.maybe_placed.push(message.id);
+                    }
                     result.unfiled.extend(sent.iter().skip(at + 1).filter(|m| m.placed.is_empty()).map(|m| m.id));
                     return false;
                 }

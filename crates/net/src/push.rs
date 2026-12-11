@@ -787,7 +787,7 @@ impl<'a> Push<'a> {
                 Ok(Some(destination)) => destination,
                 // Said already: it waits.
                 Ok(None) => continue,
-                Err(alive) => return self.ended(result, sent_copy.then_some(message.id), alive),
+                Err(alive) => return self.ended(result, sent_copy.then_some(message.id), alive, false),
             };
             let given = RemoteFlags { draft: false, ..RemoteFlags::of(message, 0) };
             // A copy without a marker that can be written (the engine always gives one) can't be
@@ -809,7 +809,7 @@ impl<'a> Push<'a> {
             let mine = sent_copy.then_some(message.id);
             let before = match self.copies(imap, &destination, *to_folder, key.as_ref()) {
                 Ok(before) => before,
-                Err(e) => return self.stop_place(result, looked(), &e, mine),
+                Err(e) => return self.stop_place(result, looked(), &e, mine, false),
             };
             // The copy of a sent message may be there already, put there by a run whose answer was
             // lost: when it can't be looked for, it isn't put there blind, and waits, a few runs
@@ -841,7 +841,7 @@ impl<'a> Push<'a> {
                         continue;
                     }
                     Ok(None) => {}
-                    Err(e) => return self.stop_place(result, looked(), &e, mine),
+                    Err(e) => return self.stop_place(result, looked(), &e, mine, false),
                 }
             }
             // A Digitally signed one's copy goes up only as the signed bytes it went as: never
@@ -900,10 +900,10 @@ impl<'a> Push<'a> {
                             Ok(Some((validity, now))) => match self.carrying(imap, &now, marker, None) {
                                 Ok(Some((found, _))) => (uid_validity, uid) = (validity, found),
                                 Ok(None) => {}
-                                Err(e) => return self.stop_place(result, looked(), &e, mine),
+                                Err(e) => return self.stop_place(result, looked(), &e, mine, true),
                             },
                             Ok(None) => {}
-                            Err(e) => return self.stop_place(result, looked(), &e, mine),
+                            Err(e) => return self.stop_place(result, looked(), &e, mine, true),
                         }
                     }
                     if uid != 0 {
@@ -931,7 +931,7 @@ impl<'a> Push<'a> {
                     if e.is_fatal() {
                         // The connection went while it was on its way: it may have got there all
                         // the same, and the next run looks for it there.
-                        return self.ended(result, mine, false);
+                        return self.ended(result, mine, false, true);
                     }
                     if passing {
                         result.deferred.push(message.id);
@@ -945,19 +945,23 @@ impl<'a> Push<'a> {
     }
 
     /// [`stop`], for the place of `sent_copy` when it is the copy of a sent message ([`Push::ended`]).
-    fn stop_place(&mut self, result: &mut SyncResult, what: Text, error: &NetError, sent_copy: Option<Id>) -> bool {
+    fn stop_place(&mut self, result: &mut SyncResult, what: Text, error: &NetError, sent_copy: Option<Id>, appended: bool) -> bool {
         let alive = stop(result, what, error);
-        self.ended(result, sent_copy, alive)
+        self.ended(result, sent_copy, alive, appended)
     }
 
     /// The work on the places ends here, with the connection still good or not (`alive`, which is
     /// returned). For `sent_copy`, the copy of a sent message being put there, that is one of its
     /// few tries, so that a server that always fails it there gives it up after a few runs; and a
     /// broken connection is replaced after the places ([`push`]), so that new mail still comes
-    /// down (#2657 review).
-    fn ended(&mut self, result: &mut SyncResult, sent_copy: Option<Id>, alive: bool) -> bool {
+    /// down (#2657 review). `appended`: the work ended during or after its APPEND, so the server
+    /// may have kept the copy (`maybe_placed`).
+    fn ended(&mut self, result: &mut SyncResult, sent_copy: Option<Id>, alive: bool, appended: bool) -> bool {
         if let Some(id) = sent_copy {
             result.deferred.push(id);
+            if appended {
+                result.maybe_placed.push(id);
+            }
             self.sent_copy_broke |= !alive;
         }
         alive

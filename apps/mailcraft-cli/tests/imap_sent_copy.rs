@@ -417,8 +417,7 @@ fn a_copy_that_cannot_be_looked_for_waits_a_few_runs_and_is_then_kept_here() {
     assert_eq!(appends(&rig), before, "never put there blind");
     assert_eq!(kept_here_said(&said, "Unsearchable"), 1, "{said:?}");
     assert!(rig.in_sent_items(id) && !rig.waits(id));
-    // (It keeps the copy's marker, should a copy kept after all come down later.)
-    assert!(rig.message(id).placed.starts_with(mailcraft_model::sync::SENT_COPY_MARKER));
+    assert!(rig.message(id).synced.is_none() && rig.message(id).placed.is_empty());
     // Nothing more is said or tried.
     rig.imap.world().refuse.clear();
     assert_eq!(rig.sync(), Vec::<String>::new());
@@ -894,5 +893,66 @@ fn a_copy_kept_by_the_server_on_its_last_try_before_the_line_went_is_here_once()
         assert_eq!((rig.here("Last, dropped"), rig.copies_in("", "Last, dropped")), (1, 1), "uidplus: {uidplus}: {said:?}");
         assert!(!rig.waits(id) && rig.message(id).uid != 0, "uidplus: {uidplus}");
         assert_eq!(kept_here_said(&said, "Last, dropped"), 0, "uidplus: {uidplus}: {said:?}");
+    }
+}
+
+/// Makes the account a Microsoft one kept in step by IMAP, and switches it to Graph: what the
+/// IMAP server has is dropped here, to come down again; what only is here is kept.
+fn switch_to_graph(rig: &mut Rig) -> mailcraft_engine::cmd::graph_switch::Switched {
+    let oauth = mailcraft_model::OAuth { provider: mailcraft_model::OAuthProvider::Microsoft, ..Default::default() };
+    rig.s.mailbox.account_mut(rig.account).unwrap().oauth = Some(oauth);
+    mailcraft_engine::cmd::graph_switch::switch(&mut rig.s, rig.account).unwrap()
+}
+
+/// A copy given up on that the server never kept (refused for now on every try, or never looked
+/// for): the message is all there is of it. A switch to Graph keeps it, and nothing waits on the
+/// server for a copy that isn't there; nor does a copy still waiting (#2657 review).
+#[test]
+fn a_copy_never_kept_on_the_server_is_kept_here_by_a_switch_to_graph() {
+    for case in ["full", "unsearchable", "waiting", "dropped"] {
+        let mut rig = Rig::new();
+        let subject = format!("Never kept {case}");
+        let id = rig.send(&subject);
+        match case {
+            "full" => rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())],
+            "unsearchable" => rig.imap.world().refuse = vec!["APPEND".into(), "SEARCH UNDELETED HEADER".into()],
+            // (Given up on carrying its marker, as it may be there: it isn't.)
+            "dropped" => rig.imap.world().hang_up_on = Some("APPEND".into()),
+            _ => rig.imap.world().refuse = vec!["APPEND".into()],
+        }
+        for _ in 0..if case == "waiting" { 1 } else { 4 } {
+            rig.sync();
+        }
+        assert_eq!(rig.waits(id), case == "waiting", "{case}");
+        assert_eq!(rig.copies_there(&subject), 0, "{case}");
+        if case != "waiting" && case != "dropped" {
+            // Moved on here: no change waits on the server for a copy that isn't there.
+            let projects = rig.folder_named("Projects");
+            rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+            assert!(!rig.s.mailbox.pending.iter().any(|p| p.source().1 == 0), "{case}: {:?}", rig.s.mailbox.pending);
+        }
+        let switched = switch_to_graph(&mut rig);
+        assert_eq!(switched.dropped, 0, "{case}: {switched:?}");
+        assert!(rig.s.mailbox.message(id).is_some(), "{case}: the only copy is kept");
+    }
+}
+
+/// The copy kept on its last try before the line went, taken in piece by piece as the window
+/// does: the copy comes down in that run, and nothing says it couldn't be confirmed (#2657 review).
+#[test]
+fn a_copy_kept_on_its_last_try_taken_in_piece_by_piece_says_nothing_false() {
+    for uidplus in [true, false] {
+        let mut rig = Rig::with(uidplus);
+        let id = rig.send("Pieces");
+        rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+        for _ in 0..3 {
+            rig.sync();
+        }
+        rig.imap.world().answers.clear();
+        rig.imap.world().hang_up_after = Some("APPEND".into());
+        let said = rig.sync_doing(|_| true, |_| {});
+        assert_eq!((rig.here("Pieces"), rig.copies_in("", "Pieces")), (1, 1), "uidplus: {uidplus}: {said:?}");
+        assert_eq!(kept_here_said(&said, "Pieces"), 0, "uidplus: {uidplus}: {said:?}");
+        assert!(!rig.waits(id) && rig.message(id).uid != 0, "uidplus: {uidplus}");
     }
 }

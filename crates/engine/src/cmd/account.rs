@@ -2263,12 +2263,16 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     let lang = s.interface_language;
     gmail_refused(mb, account, (&result.gmail_refused, result.gmail_unsent), lang, &mut result.errors);
     places_finished(mb, account, &mut on_server, &result.placed, &result.unplaced);
-    // A copy of a sent message waits a few runs at most (#2657). One given up on may be there all
-    // the same (the line went after the server kept it): it keeps its marker, and is known when
-    // it comes down, in this run or a later one; the owner is told only of one that hasn't come
-    // down by the end of this run (#2657 review).
+    // A copy of a sent message waits a few runs at most (#2657; the rules: above
+    // `nowhere_for_sent_copies`). One a try may have put there all the same is given up on still
+    // carrying its marker, and the owner is told at the run's last piece if it hasn't come down
+    // by then; any other is kept here only, and said at once.
+    sent_copies_maybe_placed(mb, account, &result.maybe_placed);
     let tried: Vec<Id> = result.deferred.iter().take(MAX_PLACES).copied().filter(|id| sent_copy_tried(mb, account, *id)).collect();
-    let given_up: Vec<Id> = tried.into_iter().filter(|id| sent_copy_given_up(mb, account, *id)).collect();
+    let (maybe_there, not_there): (Vec<Id>, Vec<Id>) = tried.into_iter().partition(|id| sent_copy_maybe_there(mb, account, *id));
+    let given_up = s.sent_copies_given_up.entry(account).or_default();
+    given_up.extend(maybe_there.into_iter().filter(|id| sent_copy_given_up(mb, account, *id)));
+    sent_copies_kept_here(mb, account, &not_there, lang, &mut result.errors);
     let cannot_go = sent_copies_that_cannot_go(mb, account);
     sent_copies_kept_here(mb, account, &cannot_go, lang, &mut result.errors);
     on_server.expect(mb, account);
@@ -2282,9 +2286,13 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     for delta in std::mem::take(&mut result.folders) {
         take_in(mb, account, &mut on_server, delta, (gmail_moves, &moved_now), &mut counts, &clock);
     }
-    let unseen = given_up.into_iter().filter(|id| mb.message(*id).is_some_and(|m| m.uid == 0 && sent_copy(&m.placed)));
-    for id in unseen.collect::<Vec<_>>() {
-        said_kept_here(mb, id, lang, &mut result.errors);
+    // The run's last piece: what it brought down is all there is to see this run.
+    if !result.partial {
+        let given_up = s.sent_copies_given_up.remove(&account).unwrap_or_default();
+        let unseen = given_up.into_iter().filter(|id| mb.message(*id).is_some_and(|m| m.account == account && m.uid == 0 && sent_copy(&m.placed)));
+        for id in unseen.collect::<Vec<_>>() {
+            said_kept_here(mb, id, lang, &mut result.errors);
+        }
     }
     // No mailbox for a copy to come down from.
     for moved in result.moved.iter().filter(|m| m.gone) {
@@ -2495,7 +2503,7 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
             && let Some(m) = mb.message_mut(*id).ok().filter(|m| fresh(m))
         {
             m.placed = marker.clone();
-            mb.queued.push(Queued::PlaceMessage { account, message: *id, marker: marker.clone(), copy: false, from: None, tries: 0 });
+            mb.queued.push(Queued::PlaceMessage { account, message: *id, marker: marker.clone(), copy: false, from: None, tries: 0, stored: false });
         }
     }
     // A Digitally signed one keeps the signed bytes it went as, which its copy goes up as: unless
@@ -2529,6 +2537,37 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
     }
     moved
 }
+
+// The copy of a sent message in Sent Items, on an IMAP account (#2657). The message is `m`; the
+// copy's wait is the `Queued::PlaceMessage` whose marker starts with `SENT_COPY_MARKER`.
+//
+// | State                          | wait                    | `m.placed` | `m.synced`  | `m.uid` |
+// |--------------------------------|-------------------------|------------|-------------|---------|
+// | waiting to go up               | yes (`tries`, `stored`) | marker*    | Some* / None| 0       |
+// | placed, the server said where  | none                    | empty      | Some(flags) | the UID |
+// | placed, the server didn't say  | yes, until found or the | marker     | Some(flags) | 0       |
+// |                                | last try (then: below)  |            |             |         |
+// | given up, may be there         | none                    | marker     | Some        | 0       |
+// | given up, not there            | none                    | empty      | None        | 0       |
+//
+// *As the run that sent it filed it (`file_sent`); a message brought back into the account
+// (`Mailbox::sent_copy_marker`) waits with the marker in the wait only, `placed` empty, `synced`
+// None. "May be there": a try ended during or after its APPEND (`SyncResult::maybe_placed`, which
+// sets the wait's `stored`, kept across tries). Every other give-up (refused, refused for now or
+// never looked for on every try, nowhere to go, can't go from here) is "not there", and clears
+// both fields (`sent_copy_kept_here`): nothing then says the server has it.
+//
+// Who reads them:
+// - `matched`, `OnServer::expect`: the copy that comes down in Sent Items is the message's by the
+//   marker of its wait or of `placed`, or its Message-ID; moved on here, the message follows it.
+// - `graph_switch::switch` (`on_imap`: `uid != 0 || synced`): drops what the server has, to come
+//   down through Graph. A message whose copy waits is kept (it may not be there); "not there"
+//   has no `synced`, so it is kept too.
+// - `Mailbox::imap_side`, `remove_one` (`awaits_its_copy`, `Mailbox::sent_copy_given_up`): moved
+//   within the account or deleted for good while "may be there", a change waits with UID 0 for
+//   the copy, found by its Message-ID (`waited_for`). Never for "not there", which leaves none.
+// - undo (`undo::keep_attached`): a message awaiting its copy is one with `placed` empty; none of
+//   these states is taken for one, so undo leaves their UID-0 changes as they are.
 
 /// The copies of sent messages waiting to go up when Sent Items follows none of the mailboxes the
 /// server has, now that all of them are known: there is nowhere for them, and the messages stay
@@ -2601,6 +2640,25 @@ fn sent_copy_given_up(mb: &mut Mailbox, account: Id, id: Id) -> bool {
         m.synced.get_or_insert(RemoteFlags { read: true, ..Default::default() });
     }
     true
+}
+
+/// Copies of sent messages a try may have put there all the same (`maybe_placed`): their wait
+/// says so for good, so that giving up on them later keeps their marker (#2657 review).
+fn sent_copies_maybe_placed(mb: &mut Mailbox, account: Id, ids: &[Id]) {
+    for q in &mut mb.queued {
+        if let Queued::PlaceMessage { account: a, message, marker, stored, .. } = q
+            && *a == account
+            && sent_copy(marker)
+            && ids.contains(message)
+        {
+            *stored = true;
+        }
+    }
+}
+
+/// Whether a try of the waiting copy of the sent message `id` may have put it there.
+fn sent_copy_maybe_there(mb: &Mailbox, account: Id, id: Id) -> bool {
+    mb.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { account: a, message, marker, stored: true, .. } if *a == account && *message == id && sent_copy(marker)))
 }
 
 /// The copy of the sent message `id` went with a run and waits still: counted. Returns whether
