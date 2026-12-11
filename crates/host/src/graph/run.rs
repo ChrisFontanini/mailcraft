@@ -321,12 +321,21 @@ fn smtp_route(
     let refresh = out.tokens.as_ref().map(|t| t.refresh.clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| request.refresh.clone());
     if refresh.is_empty() {
         log::info!("graph sending over SMTP: no sign-in to renew; the mail waits");
+        out.errors.push("Mail waits to be sent: sign in again to send it through Outlook.com's mail server".to_string());
         return None;
     }
-    match renew_smtp(&request.oauth, &refresh) {
+    let mailcraft_net::oauth::SmtpTokens { token, newest } = renew_smtp(&request.oauth, &refresh);
+    // A refresh token given on the way to a no is the account's newest, and kept (never somebody
+    // else's).
+    let foreign = |tokens: &Tokens| request.signer.as_ref().is_some_and(|s| crate::job_sign_in::foreign_sign_in(s, Some(tokens)).is_some());
+    if let Some(newest) = newest.filter(|t| !foreign(t)) {
+        groups::hand_back(&mut out.tokens, Some(newest));
+    }
+    match token {
         // (Somebody else's sign-in: nothing goes with it, nor is it kept.)
-        Ok(tokens) if request.signer.as_ref().is_some_and(|s| crate::job_sign_in::foreign_sign_in(s, Some(&tokens)).is_some()) => {
+        Ok(tokens) if foreign(&tokens) => {
             log::warn!("graph sending over SMTP: the renewed sign-in is another account's; nothing sent");
+            out.errors.push("Mail waits to be sent: the sign-in for sending is another account's; sign in again".to_string());
             None
         }
         Ok(tokens) => {
@@ -342,7 +351,7 @@ fn smtp_route(
         }
         Err(e) => {
             log::info!("graph sending over SMTP: no token for it this run; the mail waits");
-            out.errors.push(format!("Mail waits to be sent: couldn't get permission to send from Microsoft ({e})"));
+            out.errors.push(format!("Mail waits to be sent: couldn't get permission to send it from Microsoft: {e}"));
             None
         }
     }
@@ -436,7 +445,7 @@ pub fn graph_sending_with(request: GraphRequest, zone: &str, renew: Renew<'_>, r
 
 /// How a personal Microsoft account's run that has mail to send gets a token for sending it over
 /// SMTP (`SMTP.Send`, #2603).
-pub type RenewSmtp<'a> = &'a dyn Fn(&mailcraft_model::OAuth, &str) -> Result<Tokens, mailcraft_net::NetError>;
+pub type RenewSmtp<'a> = &'a dyn Fn(&mailcraft_model::OAuth, &str) -> mailcraft_net::oauth::SmtpTokens;
 
 /// [`graph_sending_with`], with the token for sending a personal account's mail over SMTP coming
 /// from `renew_smtp` (the tests' own).
@@ -610,6 +619,18 @@ fn graph_sending_reserving(
     if refused && request.mail.is_some() {
         log::warn!("graph mail: the token stopped working while sending; the mail waits for the next run");
     }
+    // A personal account's mail to send goes over SMTP (#2603), with a token of its own. Without
+    // one this run, why was said here (or the window asks the owner), and what waits isn't
+    // offered to the mail run: it waits, never through Graph.
+    let smtp = match request.mail.as_ref().filter(|_| !refused) {
+        Some(mail) => smtp_route(&request, mail, &mut out, renew_smtp),
+        None => None,
+    };
+    if smtp.is_none()
+        && let Some(mail) = request.mail.as_mut().filter(|m| m.send_by_smtp)
+    {
+        mail.sends.clear();
+    }
     if let Some(mail) = request.mail.as_ref().filter(|_| !refused) {
         // The run comes a piece at a time (the folders, then a page of mail at a time): to the
         // window as each comes, or put together for a caller that takes it in at once.
@@ -618,8 +639,6 @@ fn graph_sending_reserving(
         // When Graph stops taking the token part-way (it ran out during a long run, or while the
         // computer slept), one new one from the refresh token, the newest there is (#306).
         let renewed: std::cell::RefCell<Option<mailcraft_model::sync::Tokens>> = std::cell::RefCell::new(None);
-        // A personal account's mail to send goes over SMTP (#2603), with a token of its own.
-        let smtp = smtp_route(&request, mail, &mut out, renew_smtp);
         let refresh = out.tokens.as_ref().map(|t| t.refresh.clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| request.refresh.clone());
         // A token renewed part-way that is somebody else's: nothing more goes with it.
         let foreign: std::cell::RefCell<Option<mailcraft_model::sync::Tokens>> = std::cell::RefCell::new(None);

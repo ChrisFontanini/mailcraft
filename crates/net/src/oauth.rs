@@ -1399,30 +1399,46 @@ pub fn refresh_for_at(endpoints: &Endpoints, oauth: &OAuth, refresh_token: &str,
 /// to a personal account that never agreed in the words of a sign-in that is over (#520), so such a
 /// no is put to the account's Graph mail with the same refresh token: if that still takes it, it is
 /// the permission; if not, the sign-in is over (`ProtoError::Auth`).
-pub fn refresh_smtp(oauth: &OAuth, refresh_token: &str) -> Result<Tokens, NetError> {
+pub fn refresh_smtp(oauth: &OAuth, refresh_token: &str) -> SmtpTokens {
     refresh_smtp_at(&Endpoints::for_resource(oauth, Resource::Smtp), &Endpoints::for_resource(oauth, Resource::GraphMail), oauth, refresh_token)
+}
+
+/// What [`refresh_smtp`] came to: the token for sending over SMTP, or why there is none; and,
+/// when there is none, the tokens the provider gave on the way (a token that didn't cover sending,
+/// or the Graph mail's asked to tell a missing permission apart), whose refresh token may be a
+/// new one and is kept.
+#[derive(Debug)]
+pub struct SmtpTokens {
+    pub token: Result<Tokens, NetError>,
+    pub newest: Option<Tokens>,
 }
 
 /// [`refresh_smtp`] at endpoints other than the provider's usual ones: `smtp` asks for the token,
 /// `mail` for the account's Graph mail (to tell a missing permission from a sign-in that is over).
-pub fn refresh_smtp_at(smtp: &Endpoints, mail: &Endpoints, oauth: &OAuth, refresh_token: &str) -> Result<Tokens, NetError> {
+pub fn refresh_smtp_at(smtp: &Endpoints, mail: &Endpoints, oauth: &OAuth, refresh_token: &str) -> SmtpTokens {
+    let only = |token| SmtpTokens { token, newest: None };
     if oauth.provider != OAuthProvider::Microsoft {
-        return Err(NetError::Config(said!("only a Microsoft sign-in sends this way")));
+        return only(Err(NetError::Config(said!("only a Microsoft sign-in sends this way"))));
     }
     match refresh_for_at(smtp, oauth, refresh_token, Resource::Smtp) {
-        Ok(tokens) => granted(tokens, MICROSOFT_SMTP_SEND),
+        Ok(tokens) => match granted(tokens.clone(), MICROSOFT_SMTP_SEND) {
+            Ok(tokens) => only(Ok(tokens)),
+            Err(e) => SmtpTokens { token: Err(e), newest: Some(tokens) },
+        },
         // "No longer good": for anything at all, or only for this?
         Err(error) if error.is_refused_sign_in() => match refresh_for_at(mail, oauth, refresh_token, Resource::GraphMail) {
-            Ok(_) => Err(NetError::ConsentNeeded("the sign-in doesn't cover sending over SMTP".into())),
-            Err(other) if other.is_refused_sign_in() || other.is_consent_needed() => Err(error),
+            Ok(tokens) => {
+                SmtpTokens { token: Err(NetError::ConsentNeeded("the sign-in doesn't cover sending over SMTP".into())), newest: Some(tokens) }
+            }
+            Err(other) if other.is_refused_sign_in() || other.is_consent_needed() => only(Err(error)),
             // The provider couldn't say this time: nothing is concluded from the first no, and the
             // mail waits for the next run.
             Err(other) => {
                 log::debug!("asking for the Graph mail came to nothing (the answer for sending over SMTP was: {error})");
-                Err(other)
+                only(Err(other))
             }
         },
-        Err(error) => Err(error),
+        Err(error) => only(Err(error)),
     }
 }
 

@@ -68,7 +68,7 @@ fn a_personal_accounts_graph_page_asks_for_sending_over_smtp_and_falls_back_with
 fn a_token_for_sending_over_smtp_asks_for_that_alone() {
     let granted = r#"{"token_type":"Bearer","expires_in":3600,"access_token":"smtp-access","refresh_token":"re-fresh-2"}"#;
     let server = FakeHttp::answering(json_answer("200 OK", granted));
-    let got = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").unwrap();
+    let got = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").token.unwrap();
     assert_eq!((got.access.as_str(), got.refresh.as_str(), server.asked()), ("smtp-access", "re-fresh-2", 1));
     let scope = form_of(&server, 0)["scope"].clone();
     assert!(has(&scope, SMTP_SEND) && has(&scope, "offline_access"), "{scope}");
@@ -77,7 +77,10 @@ fn a_token_for_sending_over_smtp_asks_for_that_alone() {
     let other = r#"{"token_type":"Bearer","expires_in":3600,"access_token":"a","scope":"https://outlook.office.com/IMAP.AccessAsUser.All"}"#;
     let server = FakeHttp::answering(json_answer("200 OK", other));
     assert!(
-        refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").unwrap_err().is_consent_needed()
+        refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh")
+            .token
+            .unwrap_err()
+            .is_consent_needed()
     );
 }
 
@@ -85,25 +88,25 @@ fn a_token_for_sending_over_smtp_asks_for_that_alone() {
 fn a_no_about_the_permission_is_a_question_for_the_owner_and_a_dead_sign_in_is_not() {
     let unasked = r#"{"error":"invalid_grant","error_description":"AADSTS65001: The user or administrator has not consented to use the application with ID 'client-1' named 'MailCraft'.","error_codes":[65001],"suberror":"consent_required"}"#;
     let server = FakeHttp::answering(json_answer("400 Bad Request", unasked));
-    let error = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").unwrap_err();
+    let error = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").token.unwrap_err();
     assert!(error.is_consent_needed() && !error.is_refused_sign_in(), "{error}");
     assert_eq!(server.asked(), 1);
     // #520: a bare no. Graph mail still takes the sign-in: it is the permission.
     let mail = r#"{"token_type":"Bearer","expires_in":3600,"access_token":"graph-access"}"#;
     let bare = r#"{"error":"invalid_grant"}"#;
     let server = FakeHttp::start(move |n, _| if n == 0 { json_answer("400 Bad Request", bare) } else { json_answer("200 OK", mail) });
-    let error = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").unwrap_err();
+    let error = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").token.unwrap_err();
     assert!(error.is_consent_needed(), "{error}");
     assert!(has(&form_of(&server, 1)["scope"], "https://graph.microsoft.com/Mail.ReadWrite"));
     // Graph mail doesn't either: the sign-in is over.
     let server = FakeHttp::answering(json_answer("400 Bad Request", bare));
-    let error = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").unwrap_err();
+    let error = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").token.unwrap_err();
     assert!(error.is_refused_sign_in() && !error.is_consent_needed(), "{error}");
     // Graph couldn't say: neither, and the mail waits.
     let busy = r#"{"error":"temporarily_unavailable","error_description":"Busy."}"#;
     let server =
         FakeHttp::start(move |n, _| if n == 0 { json_answer("400 Bad Request", bare) } else { json_answer("503 Service Unavailable", busy) });
-    let error = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").unwrap_err();
+    let error = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh").token.unwrap_err();
     assert!(!error.is_refused_sign_in() && !error.is_consent_needed(), "{error}");
 }
 
@@ -111,6 +114,24 @@ fn a_no_about_the_permission_is_a_question_for_the_owner_and_a_dead_sign_in_is_n
 fn only_a_microsoft_sign_in_sends_this_way() {
     for provider in [OAuthProvider::Google, OAuthProvider::Custom] {
         let oauth = OAuth { provider, ..personal() };
-        assert!(refresh_smtp(&oauth, "re-fresh").is_err());
+        assert!(refresh_smtp(&oauth, "re-fresh").token.is_err());
     }
+}
+
+/// A refresh token the provider rotated on the way to a no is kept, never lost with the no.
+#[test]
+fn a_refresh_token_given_on_the_way_to_a_no_is_kept() {
+    // The probe of the Graph mail after a bare no.
+    let mail = r#"{"token_type":"Bearer","expires_in":3600,"access_token":"graph-access","refresh_token":"re-fresh-3"}"#;
+    let bare = r#"{"error":"invalid_grant"}"#;
+    let server = FakeHttp::start(move |n, _| if n == 0 { json_answer("400 Bad Request", bare) } else { json_answer("200 OK", mail) });
+    let got = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh");
+    assert!(got.token.unwrap_err().is_consent_needed());
+    assert_eq!(got.newest.map(|t| t.refresh), Some("re-fresh-3".into()));
+    // A token that doesn't cover sending.
+    let other = r#"{"token_type":"Bearer","expires_in":3600,"access_token":"a","refresh_token":"re-fresh-4","scope":"https://outlook.office.com/IMAP.AccessAsUser.All"}"#;
+    let server = FakeHttp::answering(json_answer("200 OK", other));
+    let got = refresh_smtp_at(&at(&server, Resource::Smtp), &at(&server, Resource::GraphMail), &personal(), "re-fresh");
+    assert!(got.token.unwrap_err().is_consent_needed());
+    assert_eq!(got.newest.map(|t| t.refresh), Some("re-fresh-4".into()));
 }

@@ -15,6 +15,7 @@ use mailcraft_model::{Account, AccountKind, Address, Directory, Message, OAuth, 
 use mailcraft_net::NetError;
 use mailcraft_net::graph::standin::{StandIn, TOKEN};
 use mailcraft_net::oauth::GraphTokens;
+use mailcraft_net::oauth::SmtpTokens;
 
 use crate::graph::{GraphRequest, GraphResult, graph_sending_smtp_with};
 
@@ -56,6 +57,17 @@ fn hello() -> Message {
 }
 
 fn run(directory: Directory, outbox: Vec<Message>, mail: Option<GraphMailRequest>, smtp: &dyn Fn() -> Result<Tokens, NetError>) -> GraphResult {
+    run_giving(directory, outbox, mail, smtp, None)
+}
+
+/// [`run`], the provider giving `newest` tokens on the way.
+fn run_giving(
+    directory: Directory,
+    outbox: Vec<Message>,
+    mail: Option<GraphMailRequest>,
+    smtp: &dyn Fn() -> Result<Tokens, NetError>,
+    newest: Option<Tokens>,
+) -> GraphResult {
     let request = GraphRequest {
         account: account(directory),
         oauth: oauth(directory),
@@ -75,11 +87,11 @@ fn run(directory: Directory, outbox: Vec<Message>, mail: Option<GraphMailRequest
         signer: Some(account(directory)),
         contacts: None,
     };
-    graph_sending_smtp_with(request, "UTC", &|_, _, _| granted(), &|_, _| granted(), &|_, _| smtp())
+    graph_sending_smtp_with(request, "UTC", &|_, _, _| granted(), &|_, _| granted(), &|_, _| SmtpTokens { token: smtp(), newest: newest.clone() })
 }
 
 fn sends(by_smtp: bool) -> GraphMailRequest {
-    let send = SendUp { message: 9, draft: None, mime: Some(Box::new(hello())), discard: String::new() };
+    let send = SendUp { message: 9, draft: None, mime: Some(Box::new(hello())), discard: String::new(), ..Default::default() };
     GraphMailRequest { account: 4, email: OWNER.into(), sends: vec![send], send_by_smtp: by_smtp, ..Default::default() }
 }
 
@@ -101,6 +113,26 @@ fn without_permission_to_send_over_smtp_the_mail_waits_and_the_owner_is_asked() 
     assert!(mail.sent.is_empty(), "not held, not sent: it waits {:?}", mail.sent);
     // The rest of the run went on: the folders were listed.
     assert!(mail.listing.is_some());
+    // Nothing else says it: the window asks the owner.
+    assert!(out.errors.is_empty() && mail.errors.is_empty(), "{:?} {:?}", out.errors, mail.errors);
+}
+
+/// A refresh token the provider rotated on the way to a no goes back with the run: never lost.
+#[test]
+fn a_refresh_token_given_on_the_way_to_a_no_goes_back() {
+    let server = stand_in();
+    let _route = server.route();
+    let newest = Tokens { access: "graph".into(), refresh: "refresh-2".into(), email: OWNER.into(), ..Default::default() };
+    let no = || Err(NetError::ConsentNeeded("the sign-in doesn't cover sending over SMTP".into()));
+    let out = run_giving(Directory::Personal, Vec::new(), Some(sends(true)), &no, Some(newest));
+    assert!(out.smtp_consent_needed);
+    assert_eq!(out.tokens.map(|t| t.refresh), Some("refresh-2".into()));
+    // Somebody else's is never kept.
+    let server = stand_in();
+    let _route = server.route();
+    let stranger = Tokens { access: "graph".into(), refresh: "theirs".into(), email: "mallory@example.net".into(), ..Default::default() };
+    let out = run_giving(Directory::Personal, Vec::new(), Some(sends(true)), &no, Some(stranger));
+    assert!(out.tokens.is_none_or(|t| t.refresh != "theirs"));
 }
 
 /// I1, I4: a token that can't be had this run (Microsoft didn't answer) leaves the mail waiting,
@@ -123,6 +155,8 @@ fn a_token_for_smtp_of_somebody_else_sends_nothing() {
     let _route = server.route();
     let stranger = || Ok(Tokens { access: "smtp".into(), refresh: "r".into(), email: "mallory@example.net".into(), ..Default::default() });
     let out = run(Directory::Personal, Vec::new(), Some(sends(true)), &stranger);
+    assert!(out.errors.iter().any(|e| e.contains("another account's")), "{:?}", out.errors);
+    assert!(out.tokens.is_none_or(|t| t.refresh != "r"));
     assert!(server.state().sent.is_empty());
     assert!(out.mail.unwrap_or_default().sent.is_empty());
 }
