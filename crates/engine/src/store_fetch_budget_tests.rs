@@ -112,3 +112,36 @@ fn a_long_background_download_keeps_about_the_budget_in_memory() {
     assert!(most <= s.loaded_budget + batch_bytes, "held {most} of {offered}");
     assert!(s.resident_bytes() <= s.loaded_budget + batch_bytes, "{}", s.resident_bytes());
 }
+
+/// A message let go of only in part (a file changed since the save, its body not) keeps the
+/// count of what stays in memory and its place in the line, so a later try can let it go.
+#[test]
+fn what_stays_after_a_partial_let_go_is_still_counted() {
+    let tmp = Temp::new("fetch-budget-partial");
+    let path = tmp.file();
+    let mut s = Session::empty();
+    s.mailbox = mailbox(0);
+    let inbox = s.mailbox.inbox().unwrap();
+    let make = |n: usize| {
+        let mut m = Message { folder: inbox, subject: format!("Report {n}"), ..Default::default() };
+        m.body.text = format!("Body {n} ").repeat(8 << 10);
+        m.attachments.push(Attachment { name: format!("notes-{n}.txt"), data: Arc::new(vec![n as u8; 64 << 10]), ..Default::default() });
+        m
+    };
+    let a = s.mailbox.add_message(make(1)).unwrap();
+    let b = s.mailbox.add_message(make(2)).unwrap();
+    s.path = Some(path.clone());
+    save(&path, &s.mailbox).unwrap();
+    // The file of `a` changes after the save; its body doesn't.
+    Arc::make_mut(&mut s.mailbox.message_mut(a).unwrap().attachments[0].data)[0] ^= 0xff;
+    s.took_whole(&[a]);
+    s.loaded_budget = 1;
+    s.took_whole(&[b]);
+    let m = s.mailbox.message(a).unwrap();
+    assert!(m.body.text.is_empty(), "the saved body went back to disk");
+    let file = m.attachments[0].data.len() as u64;
+    assert_eq!(file, 64 << 10, "the changed file stays");
+    // `b` is the one just taken, kept; `a`'s file is still counted, not forgotten.
+    assert!(s.resident_bytes() >= file, "{} counted, {file} in memory", s.resident_bytes());
+    assert_eq!(s.resident_bytes(), held(&s));
+}

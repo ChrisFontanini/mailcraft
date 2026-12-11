@@ -3600,8 +3600,14 @@ impl Session {
                 }
                 match lean {
                     Some(lean) => {
+                        // What a save hasn't written yet (a file changed since) stays: it keeps
+                        // its count and its place, to go at a later try.
+                        let left = if may_go(&lean) { in_memory(&lean).min(bytes) } else { 0 };
                         self.put_in_place(id, lean, true);
-                        self.resident_bytes = self.resident_bytes.saturating_sub(bytes);
+                        self.resident_bytes = self.resident_bytes.saturating_sub(bytes.saturating_sub(left));
+                        if left > 0 {
+                            self.resident.push_back((id, left));
+                        }
                         self.loads += 1;
                     }
                     None => self.resident.push_back((id, bytes)),
