@@ -3423,6 +3423,27 @@ impl Mailbox {
         })
     }
 
+    /// `id` comes back into the IMAP `account` while the deletion of the copy of what was sent
+    /// from there waits ([`Mailbox::sent_copy_gone_after`]): the deletion is called off, for that
+    /// copy is the message's again. Returns whether one was (#2657 review).
+    fn sent_copy_back(&mut self, id: Id, account: Id) -> bool {
+        if !self.account(account).is_some_and(|a| a.kind == AccountKind::Imap) {
+            return false;
+        }
+        let Some(m) = self.message(id).filter(|m| !m.message_id.is_empty()) else { return false };
+        let sent = self.folder_of_kind(account, FolderKind::Sent).and_then(|f| self.folder(f)).map(|f| f.remote.clone());
+        let Some(sent) = sent.filter(|r| !r.is_empty()) else { return false };
+        let ours = |p: &Pending| {
+            matches!(p, Pending::Delete { account: a, from, uid: 0, message_id, seen }
+                if *a == account && *from == sent && *message_id == m.message_id && seen.as_ref().is_some_and(|s| s.fits(m)))
+        };
+        let before = self.pending.len();
+        let kept: Vec<Pending> = self.pending.iter().filter(|p| !ours(p)).cloned().collect();
+        let called_off = kept.len() != before;
+        self.pending = kept;
+        called_off
+    }
+
     /// A marker for a copy made in another mailbox: a value used once in this mailbox's life, and
     /// of the source's server id, so that copies of different messages never share one; and 64
     /// bits nobody else knows, so that mail sent there can't carry it before the copy does (#451).
@@ -3581,6 +3602,11 @@ impl Mailbox {
             let from = waited.unwrap_or(here_only.then_some(m.folder));
             self.place_called_off(id, to_account, waits);
             let marker = self.place_marker(id, source.as_ref().map_or("", |s| s.id.as_str()));
+            // Back into the account it was sent from, while the copy of what was sent may be in
+            // its Sent Items: that copy is no longer deleted, and the copy waits to go up as it
+            // did, found there first and followed by the message wherever it lies (#2657 review).
+            let marker =
+                if self.sent_copy_back(id, to_account) { marker.replacen("mailcraft-place-", crate::sync::SENT_COPY_MARKER, 1) } else { marker };
             let (uid, synced) = self.imap_side(id, folder, to_account, remote, waits)?;
             let m = self.message_mut(id)?;
             // Being moved out of where it lay first, it goes on being moved out of there.

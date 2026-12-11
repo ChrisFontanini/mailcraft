@@ -584,3 +584,54 @@ fn a_copy_whose_marker_the_server_drops_and_whose_answer_was_lost_is_there_once(
         rig.settled(id, "Unmarked, lost");
     }
 }
+
+/// ...and one moved off the account and back while its copy waits, whether or not the server kept
+/// that copy: the message isn't lost, here or there, and its copy is there once (#2657 review).
+#[test]
+fn a_message_moved_off_the_account_and_back_while_its_copy_waits_is_there_once() {
+    for (arrived, back_to) in [(true, "Sent"), (true, "Projects"), (false, "Sent"), (false, "Projects")] {
+        let mut rig = Rig::new();
+        let id = rig.send("Round trip");
+        if arrived {
+            rig.imap.world().hang_up_after = Some("APPEND".into());
+        } else {
+            rig.imap.world().refuse = vec!["APPEND".into()];
+        }
+        rig.sync();
+        rig.imap.world().refuse.clear();
+        assert_eq!(rig.copies_in("Sent", "Round trip"), usize::from(arrived));
+        let home = rig.s.mailbox.add_account(mailcraft_model::Account { name: "This computer".into(), ..Default::default() });
+        let local = rig.s.mailbox.folder_of_kind(home, FolderKind::Inbox).unwrap();
+        rig.s.run("mail.move", &json!({"id": id, "folder": local})).unwrap();
+        let back = if back_to == "Sent" { rig.s.mailbox.folder_of_kind(rig.account, FolderKind::Sent).unwrap() } else { rig.folder_named(back_to) };
+        rig.s.run("mail.move", &json!({"id": id, "folder": back})).unwrap();
+        for _ in 0..3 {
+            rig.sync();
+        }
+        let case = format!("arrived: {arrived}, back to {back_to}");
+        assert_eq!((rig.here("Round trip"), rig.copies_in("", "Round trip"), rig.copies_in(back_to, "Round trip")), (1, 1, 1), "{case}");
+        let m = rig.message(id);
+        assert!(m.folder == back && m.uid != 0 && !rig.waits(id), "{case}: {:?}", (m.folder, m.uid));
+    }
+}
+
+/// A server that drops the marker, keeps the copy and loses the answer: the next run finds the
+/// copy by the Message-ID it went with before it would put it there again, and it is there once
+/// (#2657 review).
+#[test]
+fn a_copy_whose_marker_the_server_drops_and_whose_answer_was_lost_is_there_once() {
+    for uidplus in [true, false] {
+        let mut rig = Rig::with(uidplus);
+        rig.imap.world().strip_on_append = vec!["X-MailCraft-Place".into()];
+        let id = rig.send("Unmarked, lost");
+        rig.imap.world().hang_up_after = Some("APPEND".into());
+        assert!(!rig.sync().is_empty());
+        assert_eq!(rig.copies_there("Unmarked, lost"), 1);
+        for _ in 0..3 {
+            assert_eq!(rig.sync(), Vec::<String>::new(), "uidplus: {uidplus}");
+        }
+        assert_eq!((rig.copies_there("Unmarked, lost"), appends(&rig)), (1, 1), "uidplus: {uidplus}");
+        assert_eq!(rig.here("Unmarked, lost"), 1, "uidplus: {uidplus}");
+        rig.settled(id, "Unmarked, lost");
+    }
+}
