@@ -99,6 +99,29 @@ impl Rig {
         assert!(over, "the run never said that much");
     }
 
+    /// A whole run, every piece taken in, with `then` done here once the piece that `after` is
+    /// true of has been: the owner did it while the run went on.
+    fn sync_doing(&mut self, after: impl Fn(&SyncResult) -> bool, then: impl FnOnce(&mut Session)) -> Vec<String> {
+        let mut request = sync_request(&self.s, self.account).unwrap();
+        request.password = PASSWORD.into();
+        let (mut totals, mut then, mut errors) = (SyncTotals::default(), Some(then), Vec::new());
+        mailcraft_net::sync_with(&request, &AtomicBool::new(false), &mut |piece| {
+            let now = after(&piece);
+            errors.extend(piece.errors.clone());
+            apply_sync_part(&mut self.s, &mut totals, piece).unwrap();
+            if now && let Some(then) = then.take() {
+                then(&mut self.s);
+            }
+        });
+        assert!(then.is_none(), "the run never said that much");
+        errors
+    }
+
+    /// How many messages here are titled `subject`.
+    fn here(&self, subject: &str) -> usize {
+        self.s.mailbox.messages.values().filter(|m| m.account == self.account && m.subject == subject).count()
+    }
+
     fn titled(&self, subject: &str) -> Id {
         let ids: Vec<Id> = self.s.mailbox.messages.values().filter(|m| m.account == self.account && m.subject == subject).map(|m| m.id).collect();
         assert_eq!(ids.len(), 1, "{subject} here once");
@@ -332,4 +355,31 @@ fn without_uidplus_a_refused_copy_goes_up_once() {
         assert_eq!(rig.sync(), Vec::<String>::new());
     }
     rig.settled(id, "Refused, no UID");
+}
+
+/// Moved out of Sent Items while the run that sent it is still going, on a server that doesn't
+/// say where it put the copy: the copy that comes down is the message's, which follows it, and no
+/// second copy is put anywhere (#2657 review).
+#[test]
+fn a_message_moved_out_of_sent_items_while_its_run_goes_on_follows_its_one_copy() {
+    for uidplus in [false, true] {
+        let mut rig = Rig::with(uidplus);
+        let id = rig.send("Moved mid-run");
+        let projects = rig.folder_named("Projects");
+        rig.sync_doing(
+            |piece| !piece.sent.is_empty(),
+            |s| {
+                s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+            },
+        );
+        for _ in 0..3 {
+            assert_eq!(rig.sync(), Vec::<String>::new(), "uidplus: {uidplus}");
+        }
+        let all = (rig.here("Moved mid-run"), rig.copies_in("", "Moved mid-run"));
+        let split = (rig.copies_in("Sent", "Moved mid-run"), rig.copies_in("Projects", "Moved mid-run"));
+        assert_eq!((all, split), ((1, 1), (0, 1)), "uidplus: {uidplus}: here and on the server; in Sent and in Projects");
+        let m = rig.message(id);
+        assert!(m.folder == projects && m.uid != 0 && !rig.waits(id), "uidplus: {uidplus}: {:?}", (m.folder, m.uid));
+        assert_eq!(rig.delivered(), 1);
+    }
 }
