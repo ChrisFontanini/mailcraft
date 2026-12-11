@@ -1136,3 +1136,106 @@ fn a_copy_taken_without_its_uid_that_then_cannot_go_is_still_known() {
     assert_eq!(kept_here_said(&said, "Taken, then stuck"), 0, "{said:?}");
     assert_eq!((rig.here("Taken, then stuck"), rig.copies_there("Taken, then stuck"), appends(&rig)), (1, 1, 1));
 }
+
+/// A copy given up on that the server did keep, the window closed before it came down; opened
+/// again, the next run fails at sign-in: it read nothing, so nothing is said, and the run after it
+/// brings the copy down as the message, once (#2657 review).
+#[test]
+fn a_copy_given_up_is_not_said_by_a_run_that_never_read_sent_items() {
+    let mut rig = Rig::new();
+    let id = rig.send("Failed run");
+    rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+    for _ in 0..3 {
+        rig.sync();
+    }
+    rig.imap.world().answers.clear();
+    rig.imap.world().hang_up_after = Some("APPEND".into());
+    rig.sync_cut_after(|piece| piece.deferred.contains(&id));
+    rig.imap.world().hang_up_after = None;
+    assert_eq!(rig.copies_in("Sent", "Failed run"), 1);
+    rig.reopen();
+    rig.imap.world().hang_up_on = Some("LOGIN".into());
+    let mut said = rig.sync();
+    assert!(!said.is_empty(), "the run failed");
+    rig.imap.world().hang_up_on = None;
+    for _ in 0..2 {
+        said.extend(rig.sync());
+    }
+    assert_eq!(kept_here_said(&said, "Failed run"), 0, "{said:?}");
+    assert_eq!((rig.here("Failed run"), rig.copies_in("", "Failed run")), (1, 1));
+    assert!(rig.message(id).uid != 0);
+}
+
+/// A copy given up on while its message was in Projects, the message moved back to Sent Items:
+/// no move from Sent to Sent waits (#2657 review).
+#[test]
+fn a_copy_given_up_moved_back_to_sent_items_waits_for_no_move() {
+    let mut rig = Rig::new();
+    let id = rig.send("Back home");
+    let sent = rig.s.mailbox.folder_of_kind(rig.account, FolderKind::Sent).unwrap();
+    let projects = rig.folder_named("Projects");
+    rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+    for _ in 0..3 {
+        rig.sync();
+    }
+    rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+    rig.imap.world().answers.clear();
+    rig.imap.world().hang_up_after = Some("APPEND".into());
+    rig.sync_cut_after(|piece| piece.deferred.contains(&id));
+    rig.imap.world().hang_up_after = None;
+    rig.s.run("mail.move", &json!({"id": id, "folder": sent})).unwrap();
+    assert!(!rig.s.mailbox.pending.iter().any(|p| matches!(p, Pending::Move { message, .. } if *message == id)), "{:?}", rig.s.mailbox.pending);
+    for _ in 0..2 {
+        rig.sync();
+    }
+    assert_eq!((rig.here("Back home"), rig.copies_in("Sent", "Back home"), rig.copies_in("", "Back home")), (1, 1, 1));
+}
+
+/// Waiting to be told of, a hostile file's list is cut, and one of an account that no longer
+/// syncs over IMAP is let go of (#2657 review).
+#[test]
+fn the_sent_copies_still_to_be_told_of_stay_few() {
+    let mut mb = Mailbox::default();
+    mb.sent_copies_unsaid = (1..=200_000).collect();
+    mb.repair();
+    assert!(mb.sent_copies_unsaid.len() <= mailcraft_model::MAX_SENT_COPIES_UNSAID);
+}
+
+/// A copy given up on that may be there, the account switched to Graph: no IMAP run will tell of
+/// it, and it no longer waits to be told of (#2657 review).
+#[test]
+fn a_copy_given_up_is_let_go_of_by_a_switch_to_graph() {
+    let mut rig = Rig::new();
+    let id = rig.send("Switched");
+    rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+    for _ in 0..3 {
+        rig.sync();
+    }
+    rig.imap.world().answers.clear();
+    rig.imap.world().hang_up_after = Some("APPEND".into());
+    rig.sync_cut_after(|piece| piece.deferred.contains(&id));
+    assert!(rig.s.mailbox.sent_copies_unsaid.contains(&id));
+    switch_to_graph(&mut rig);
+    assert!(!rig.s.mailbox.sent_copies_unsaid.contains(&id));
+}
+
+/// A copy the server took without saying where (no UIDPLUS) while its message was moved on here:
+/// it may be there, and its wait says so (#2657 review).
+#[test]
+fn a_copy_taken_without_its_uid_while_moved_on_is_known_to_be_there() {
+    let mut rig = Rig::with(false);
+    rig.imap.world().strip_on_append = vec!["X-MailCraft-Place".into(), "Message-ID".into()];
+    let id = rig.send("Moved, taken");
+    let projects = rig.folder_named("Projects");
+    rig.imap.world().refuse = vec!["APPEND".into()];
+    rig.sync();
+    rig.imap.world().refuse.clear();
+    let mut request = sync_request(&rig.s, rig.account).unwrap();
+    request.password = PASSWORD.into();
+    rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+    apply_sync(&mut rig.s, mailcraft_net::sync(&request)).unwrap();
+    assert_eq!(rig.copies_there("Moved, taken"), 1);
+    let stored = rig.s.mailbox.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, stored: true, .. } if *message == id));
+    let waits = rig.s.mailbox.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, .. } if *message == id));
+    assert!(stored || !waits, "{:?}", rig.s.mailbox.queued);
+}

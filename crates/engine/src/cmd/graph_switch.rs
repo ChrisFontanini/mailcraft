@@ -251,6 +251,9 @@ pub fn switch(s: &mut Session, account: Id) -> Result<Switched, CmdError> {
         mb.forget_message(*id).map_err(|e| fail(e.to_string()))?;
     }
     mb.queued.retain(|q| !matches!(q, mailcraft_model::Queued::PlaceMessage { account: a, marker, .. } if *a == account && sent_copy(marker)));
+    // Nor is one given up on told of: no IMAP run of it will (#2657 review).
+    let unsaid = std::mem::take(&mut mb.sent_copies_unsaid);
+    mb.sent_copies_unsaid = unsaid.into_iter().filter(|id| mb.message(*id).is_some_and(|m| m.account != account)).collect();
     done.dropped = drop.len();
     // The drafts: in Drafts, waiting to go up as the server's (made there with a marker of their own).
     done.drafts = unsent.len();
