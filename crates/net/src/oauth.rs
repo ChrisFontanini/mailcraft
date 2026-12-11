@@ -339,6 +339,17 @@ impl Endpoints {
         Endpoints::asking(oauth, resource, false)
     }
 
+    /// These endpoints for a page whose sign-in hint is `login_hint`: an Outlook.com address is a
+    /// personal account whatever the settings know yet, so its page asks for no shared mailboxes
+    /// and, kept in step through Graph, for sending over SMTP (#2603).
+    #[must_use]
+    pub fn for_hint(mut self, oauth: &OAuth, login_hint: &str, resource: Resource) -> Endpoints {
+        if oauth.provider == OAuthProvider::Microsoft && resource != Resource::Mail && oauth.is_personal(login_hint) {
+            self.consent = with_smtp_send(without_shared(&self.consent), true, resource);
+        }
+        self
+    }
+
     fn asking(oauth: &OAuth, resource: Resource, sync: bool) -> Endpoints {
         match oauth.provider {
             OAuthProvider::Microsoft => {
@@ -454,11 +465,7 @@ pub fn sign_in_for(oauth: &OAuth, login_hint: &str, open: &dyn Fn(&str), cancel:
     if oauth.provider == OAuthProvider::Custom && resource != Resource::Mail {
         return Err(NetError::Config(said!("a sign-in with your own identity provider is for mail only, not Microsoft Graph")));
     }
-    let mut endpoints = Endpoints::for_resource(oauth, resource);
-    // (An Outlook.com address is a personal account whatever the settings know yet.)
-    if resource != Resource::Mail && oauth.is_personal(login_hint) {
-        endpoints.consent = with_smtp_send(without_shared(&endpoints.consent), true, resource);
-    }
+    let endpoints = Endpoints::for_resource(oauth, resource).for_hint(oauth, login_hint, resource);
     sign_in_at(&endpoints, oauth, login_hint, open, cancel)
 }
 

@@ -135,3 +135,38 @@ fn a_refresh_token_given_on_the_way_to_a_no_is_kept() {
     assert!(got.token.unwrap_err().is_consent_needed());
     assert_eq!(got.newest.map(|t| t.refresh), Some("re-fresh-4".into()));
 }
+
+/// A page whose hint is an Outlook.com address asks for sending over SMTP whatever the settings
+/// know yet (the phone's sign-in, the desktop's), a work address's never.
+#[test]
+fn a_page_for_an_outlook_com_hint_asks_for_sending_over_smtp() {
+    let unknown = OAuth { directory: Directory::Unknown, ..work() };
+    let page = Endpoints::for_resource_without_sync(&unknown, Resource::GraphMail).for_hint(&unknown, "ada@outlook.com", Resource::GraphMail);
+    assert!(has(&page.consent, SMTP_SEND) && !page.consent.contains("Shared"), "{}", page.consent);
+    let page = Endpoints::for_resource_without_sync(&unknown, Resource::GraphMail).for_hint(&unknown, "ada@example.org", Resource::GraphMail);
+    assert!(!has(&page.consent, SMTP_SEND), "{}", page.consent);
+    // Mail over IMAP: never.
+    let page = Endpoints::for_resource(&unknown, Resource::Mail).for_hint(&unknown, "ada@outlook.com", Resource::Mail);
+    assert!(!has(&page.consent, SMTP_SEND), "{}", page.consent);
+}
+
+/// How long the address of a personal account's Graph sign-in page is, with and without sending
+/// over SMTP: well under the 2,048 characters a browser and Microsoft's page take in a URL.
+#[test]
+fn a_personal_accounts_sign_in_page_address_stays_short() {
+    let oauth = OAuth { client_id: "00000000-0000-0000-0000-000000000000".into(), ..personal() };
+    let (state, challenge) = ("s".repeat(43), "c".repeat(43));
+    let redirect = "http://localhost:49152";
+    for (what, sync) in [("desktop", true), ("phone", false)] {
+        let page = if sync {
+            Endpoints::for_resource(&oauth, Resource::GraphMail)
+        } else {
+            Endpoints::for_resource_without_sync(&oauth, Resource::GraphMail)
+        };
+        let with = authorize_url(&page, &page.consent, &oauth.client_id, redirect, &state, &challenge, "ada@outlook.com").len();
+        let without_consent = page.consent.split(' ').filter(|s| *s != SMTP_SEND).collect::<Vec<_>>().join(" ");
+        let without = authorize_url(&page, &without_consent, &oauth.client_id, redirect, &state, &challenge, "ada@outlook.com").len();
+        println!("{what}: {without} characters without SMTP.Send, {with} with");
+        assert!(with < 2_048 && with > without);
+    }
+}

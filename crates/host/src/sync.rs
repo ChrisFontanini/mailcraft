@@ -748,6 +748,12 @@ impl SendReceive {
                 Err(e) => errors.push(e.to_string()),
             }
         }
+        // A personal account's mail to send waits for the owner's permission to go over SMTP
+        // (#2603): what the run read is taken in, and the owner is asked to sign in, whose page
+        // asks for it. Nothing of it was sent.
+        if result.smtp_consent_needed {
+            return Taken::SignInAgain { account, consent: true };
+        }
         Taken::Done { account, errors }
     }
 
