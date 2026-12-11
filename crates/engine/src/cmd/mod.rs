@@ -457,12 +457,25 @@ pub(crate) fn with_rule_work(s: &mut Session, take_in: impl FnOnce(&mut Session)
     Ok(taken)
 }
 
+/// The id of the mailbox's newest message (0: none), to find what is made after it
+/// ([`made_after`]).
+pub(crate) fn last_message(mb: &mailcraft_model::Mailbox) -> Id {
+    mb.messages.last_key_value().map_or(0, |(id, _)| *id)
+}
+
+/// The messages made since `last` was the newest ([`last_message`]): a new message's id is
+/// always past every one there (a rule's copies, #2616).
+pub(crate) fn made_after(mb: &mailcraft_model::Mailbox, last: Id) -> impl Iterator<Item = Id> + '_ {
+    mb.messages.range(last.saturating_add(1)..).map(|(id, _)| *id)
+}
+
 /// The rules that wait for mail here whole have their say, the oldest first, while there is
 /// work left ([`mailcraft_model::Mailbox::run_rules_due`]): a body kept on disk is brought in
 /// first. Returns the messages a rule marked for a desktop alert.
 fn rules_due(s: &mut Session) -> Vec<Id> {
     let clock = s.rule_clock();
     let (mut ran, mut alerted, mut moved) = (false, Vec::new(), false);
+    let last = last_message(&s.mailbox);
     for id in s.mailbox.rules_due() {
         if s.mailbox.rule_work.is_some_and(|w| w.left == 0 && !w.fresh) {
             break;
@@ -487,6 +500,9 @@ fn rules_due(s: &mut Session) -> Vec<Id> {
             alerted.push(id);
         }
     }
+    // What the rules copied: whole bodies again, counted against the memory budget (#2616).
+    let copies: Vec<Id> = made_after(&s.mailbox, last).collect();
+    s.took_whole(&copies);
     if ran {
         s.mailbox_changed();
     }

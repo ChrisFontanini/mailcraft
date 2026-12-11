@@ -146,27 +146,22 @@ fn what_stays_after_a_partial_let_go_is_still_counted() {
     assert_eq!(s.resident_bytes(), held(&s));
 }
 
-/// An IMAP account's Send/Receive brings new mail whole through `sync.apply`: that counts
-/// against the budget too, a message a rule moved or deleted included, and once saved what is
-/// past it goes back to naming it on disk (#2616).
-#[test]
-fn an_imap_download_through_sync_apply_keeps_about_the_budget_in_memory() {
+/// An IMAP account's Send/Receive brings new mail whole through `sync.apply`: 10 batches of 5
+/// messages of 64 KB, saved after each, against a budget of 64 KB, with `rules` (made with the
+/// account and its Inbox) at work. In memory at any time: the budget and a batch (`copies`: and
+/// the batch's copies), not all of it; and every message, copies too, still reads whole.
+fn imap_download_within_budget(rules: impl Fn(&mut Session, Id, Id) -> Vec<serde_json::Value>, copies: u64) {
     use mailcraft_model::sync::{FolderDelta, SyncResult};
-    let tmp = Temp::new("fetch-budget-imap");
+    // (Each test its own file: they run side by side.)
+    let tmp = Temp::new(&format!("fetch-budget-imap-{copies}"));
     let path = tmp.file();
     let mut s = Session::empty();
     let servers = json!({"email": ME, "incoming": {"host": "imap.mail.example"}, "outgoing": {"host": "smtp.mail.example"}});
     let account = s.run("account.add", &servers).unwrap()["id"].as_u64().unwrap();
     let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
-    let receipts = s.mailbox.add_folder(account, None, "Receipts").unwrap();
-    let moves = json!({"name": "Receipts", "conditions": [{"type": "subjectContains", "value": "receipt"}], "actions": [{"type": "moveTo", "value": receipts}]});
-    s.run("rules.add", &moves).unwrap();
-    let bin = json!({"name": "Bin", "conditions": [{"type": "subjectContains", "value": "spam"}], "actions": [{"type": "delete"}]});
-    s.run("rules.add", &bin).unwrap();
-    s.path = Some(path.clone());
-    save(&path, &s.mailbox).unwrap();
-    s.loaded_budget = 64 << 10;
-    // 10 batches of 5 messages of 64 KB each, against a budget of 64 KB.
+    for rule in rules(&mut s, account, inbox) {
+        s.run("rules.add", &rule).unwrap();
+    }
     const BATCHES: u32 = 10;
     const BATCH: u32 = 5;
     const LEN: usize = 64 << 10;
@@ -176,10 +171,8 @@ fn an_imap_download_through_sync_apply_keeps_about_the_budget_in_memory() {
         _ => format!("Report {uid}"),
     };
     let text = |uid: u32| format!("Line of message {uid:04}. ").repeat(LEN / 24);
-    let batch_bytes = (BATCH as usize * LEN) as u64 * 2;
-    let mut most = 0;
-    for b in 0..BATCHES {
-        let new: Vec<Message> = (b * BATCH + 1..=(b + 1) * BATCH)
+    let delta = |first: u32, uid_seen: u32| {
+        let new: Vec<Message> = (first..=uid_seen)
             .map(|uid| {
                 let mut m = Message {
                     uid,
@@ -198,12 +191,22 @@ fn an_imap_download_through_sync_apply_keeps_about_the_budget_in_memory() {
             remote: "INBOX".into(),
             kind: FolderKind::Inbox,
             uid_validity: 7,
-            uid_seen: (b + 1) * BATCH,
+            uid_seen,
             new,
             complete: true,
             ..Default::default()
         };
-        s.run("sync.apply", &json!({"result": SyncResult { account, folders: vec![delta], ..Default::default() }})).unwrap();
+        json!({"result": SyncResult { account, folders: vec![delta], ..Default::default() }})
+    };
+    // The Inbox read once, with nothing in it: what comes next is new mail, which rules copy.
+    s.run("sync.apply", &delta(1, 0)).unwrap();
+    s.path = Some(path.clone());
+    save(&path, &s.mailbox).unwrap();
+    s.loaded_budget = 64 << 10;
+    let batch_bytes = (BATCH as usize * LEN) as u64 * 2 * (1 + copies);
+    let mut most = 0;
+    for b in 0..BATCHES {
+        s.run("sync.apply", &delta(b * BATCH + 1, (b + 1) * BATCH)).unwrap();
         most = most.max(held(&s));
         // The autosave writes the batch, as the window's does between batches.
         save(&path, &s.mailbox).unwrap();
@@ -211,12 +214,46 @@ fn an_imap_download_through_sync_apply_keeps_about_the_budget_in_memory() {
     }
     // Everything came, and nothing was lost: each message reads whole, from memory or from disk.
     for uid in 1..=BATCHES * BATCH {
-        let id = s.mailbox.messages.values().find(|m| m.subject == subject(uid)).unwrap().id;
-        s.load_message(id).unwrap();
-        assert_eq!(s.mailbox.message(id).unwrap().body.text, text(uid), "message {uid}");
+        let ids: Vec<Id> = s.mailbox.messages.values().filter(|m| m.subject == subject(uid)).map(|m| m.id).collect();
+        assert_eq!(ids.len() as u64, 1 + copies, "message {uid}");
+        for id in ids {
+            s.load_message(id).unwrap();
+            assert_eq!(s.mailbox.message(id).unwrap().body.text, text(uid), "message {uid}");
+        }
     }
-    let offered = (BATCHES * BATCH) as u64 * LEN as u64;
+    let offered = u64::from(BATCHES * BATCH) * LEN as u64 * (1 + copies);
     assert!(most <= s.loaded_budget + batch_bytes, "held {most} of {offered}");
     assert!(s.resident_bytes() > 0, "the download is counted");
     assert!(s.resident_bytes() <= s.loaded_budget + batch_bytes, "{}", s.resident_bytes());
+}
+
+/// New mail a Send/Receive takes in counts against the budget, a message a rule moved or deleted
+/// included (#2616).
+#[test]
+fn an_imap_download_through_sync_apply_keeps_about_the_budget_in_memory() {
+    imap_download_within_budget(
+        |s, account, _| {
+            let receipts = s.mailbox.add_folder(account, None, "Receipts").unwrap();
+            vec![
+                json!({"name": "Receipts", "conditions": [{"type": "subjectContains", "value": "receipt"}], "actions": [{"type": "moveTo", "value": receipts}]}),
+                json!({"name": "Bin", "conditions": [{"type": "subjectContains", "value": "spam"}], "actions": [{"type": "delete"}]}),
+            ]
+        },
+        0,
+    );
+}
+
+/// A rule that copies every new message makes a second whole body of each: those count too, or
+/// such a rule would double what a download holds with no budget at all (#2616).
+#[test]
+fn copies_a_rule_makes_of_an_imap_download_keep_about_the_budget_in_memory() {
+    imap_download_within_budget(
+        |s, account, _| {
+            let copies = s.mailbox.add_folder(account, None, "Copies").unwrap();
+            vec![
+                json!({"name": "Copy all", "conditions": [{"type": "fromContains", "value": "zoe"}], "actions": [{"type": "copyTo", "value": copies}]}),
+            ]
+        },
+        1,
+    );
 }

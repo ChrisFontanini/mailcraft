@@ -2252,9 +2252,13 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     if !result.listed.is_empty() {
         mark_unlisted(mb, account, result);
     }
+    // What comes whole, and what the rules copy of it, is counted once the rules have had it
+    // (#2616): one they deleted for good counts as nothing.
+    let last = super::last_message(mb);
     for delta in std::mem::take(&mut result.folders) {
         take_in(mb, account, &mut on_server, delta, (gmail_moves, &moved_now), &mut counts, &clock);
     }
+    counts.took.extend(super::made_after(mb, last));
     // No mailbox for a copy to come down from.
     for moved in result.moved.iter().filter(|m| m.gone) {
         if mb.folder(moved.to_folder).is_some_and(|f| f.remote.is_empty()) {
@@ -3593,8 +3597,6 @@ fn take_in(
             super::graph_down::thin_message(&mut m, preview);
         }
         let Ok(id) = mb.add_message(m) else { continue };
-        // Counted once the rules have had it: one they deleted for good counts as nothing.
-        counts.took.push(id);
         if uid != 0 {
             on_server.by_uid.insert((folder, uid), id);
         }
