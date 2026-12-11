@@ -225,7 +225,9 @@ fn a_copy_refused_again_stays_in_sent_items_on_this_computer_only() {
     rig.imap.world().refuse = vec!["APPEND".into()];
     rig.sync();
     let errors = rig.sync();
-    assert!(errors.iter().any(|e| e.contains("Twice refused")), "{errors:?}");
+    // One line, saying it is final (#2657 review).
+    let lines: Vec<&String> = errors.iter().filter(|e| e.contains("Twice refused")).collect();
+    assert!(lines.len() == 1 && lines[0].ends_with(". It won't be tried again."), "{errors:?}");
     // Said twice; the message stays where it is, kept here.
     assert!(rig.in_sent_items(id) && !rig.waits(id));
     assert!(rig.message(id).synced.is_none() && rig.message(id).placed.is_empty());

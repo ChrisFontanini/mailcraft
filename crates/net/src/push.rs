@@ -848,11 +848,11 @@ impl<'a> Push<'a> {
             // without its signature, nor with a file taken off it since (#2657).
             let signed = marker.is_some_and(|m| m.starts_with(mailcraft_model::sync::SENT_SIGNED_COPY_MARKER));
             if signed && mailcraft_mime_model::signed_kind(message).is_none() {
-                result.problem(said!(
+                result.problem(not_again(said!(
                     "Couldn't keep a copy of \"{subject}\" on the server: {error}",
                     subject = subject_said(message),
                     error = Arg::said(said!("the original signed bytes are missing"))
-                ));
+                )));
                 result.unplaced.push(message.id);
                 continue;
             }
@@ -916,14 +916,18 @@ impl<'a> Push<'a> {
                     // run, a few runs at most (#2657).
                     let passing = sent_copy && for_now(&e);
                     let e = NetError::from(e);
-                    result.problem(because(
+                    let line = because(
                         said!(
                             "Couldn't put \"{subject}\" in \"{folder}\" on the server",
                             subject = subject_said(message),
                             folder = shown(&destination.remote)
                         ),
                         &e,
-                    ));
+                    );
+                    // The copy of a sent message refused outright isn't tried again, and the line
+                    // says so: the one thing the owner is told of it (#2657 review).
+                    let last = sent_copy && !passing && !e.is_fatal();
+                    result.problem(if last { not_again(line) } else { line });
                     if e.is_fatal() {
                         // The connection went while it was on its way: it may have got there all
                         // the same, and the next run looks for it there.
@@ -1453,6 +1457,12 @@ enum Removal {
     Unmarked(ProtoError),
     /// They are marked as deleted, and still there.
     Marked(ProtoError),
+}
+
+/// `line`, of the copy of a sent message that isn't put there now, and that it won't be tried
+/// again (#2657 review).
+fn not_again(line: Text) -> Text {
+    said!("{problem}. It won't be tried again.", problem = Arg::said(line))
 }
 
 /// Whether the server refused something only for now, by the response codes that say so

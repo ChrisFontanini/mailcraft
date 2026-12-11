@@ -26795,6 +26795,11 @@ msgstr ""
 msgid "{phase}: {detail}"
 msgstr ""
 
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+msgid "{problem}. It won't be tried again."
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/account_setup/help.rs
 msgid "{provider}'s sign-in page is open in your browser"
