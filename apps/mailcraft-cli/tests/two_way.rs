@@ -1046,3 +1046,31 @@ fn an_imap_sent_copy_of_signed_bytes_is_said_to_be_the_original() {
     assert!(r.imap.world().mailbox("Sent Items").messages.iter().any(|copy| copy.body.ends_with(SIGNED_PLANS)));
     assert_eq!(result.placed.iter().filter(|p| p.message == id).map(|p| p.original).collect::<Vec<_>>(), [true]);
 }
+
+/// A signed message whose copy waits, with a file removed and moved off the account and back:
+/// its copy still goes up only as the signed bytes it went as, so it goes up never, unsigned
+/// (#2657 review).
+#[test]
+fn an_imap_sent_copy_moved_off_and_back_stays_signed_or_goes_nowhere() {
+    let mut r = Rig::new(true, true);
+    let (id, request) = signed_plans(&mut r, false);
+    let sent = r.folder(FolderKind::Sent);
+    r.imap.world().refuse = vec!["APPEND".into()];
+    apply_sync(&mut r.s, mailcraft_net::sync(&request)).unwrap();
+    r.imap.world().refuse.clear();
+    assert_eq!(r.s.mailbox.message(id).unwrap().folder, sent);
+    r.run("mail.removeAttachment", json!({"id": id, "index": 0}));
+    let local = r.s.mailbox.local_account();
+    let home = r.s.mailbox.add_folder(local, None, "Home").unwrap();
+    r.run("mail.move", json!({"id": id, "folder": home}));
+    r.run("mail.move", json!({"id": id, "folder": sent}));
+    let mut again = sync_request(&r.s, r.account).unwrap();
+    again.password = PASSWORD.into();
+    let result = mailcraft_net::sync(&again);
+    assert!(result.errors.iter().any(|e| e.contains("the original signed bytes are missing")), "{:?}", result.errors);
+    apply_sync(&mut r.s, result).unwrap();
+    assert!(r.server("Sent Items").is_empty(), "an unsigned copy must never be uploaded");
+    r.sync();
+    assert!(r.server("Sent Items").is_empty());
+    assert_eq!(r.smtp.world().delivered.len(), 1);
+}

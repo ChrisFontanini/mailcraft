@@ -3467,7 +3467,17 @@ impl Mailbox {
     fn place_called_off(&mut self, id: Id, to: Id, waits: Waits) {
         if waits.may() {
             let gone_after = self.sent_copy_gone_after(id);
+            // (Whether that copy was to go up only as signed bytes, kept for its way back.)
+            let signed = gone_after.is_some()
+                && self.queued.iter().any(|q| {
+                    matches!(q, Queued::PlaceMessage { message, marker, .. } if *message == id && marker.starts_with(crate::sync::SENT_SIGNED_COPY_MARKER))
+                });
             self.queued.retain(|q| !matches!(q, Queued::PlaceMessage { message, .. } if *message == id));
+            if gone_after.is_some()
+                && let Ok(m) = self.message_mut(id)
+            {
+                m.sent_signed = signed;
+            }
             self.pending.extend(gone_after);
         }
         let elsewhere = self.original_elsewhere(id, waits);
@@ -3605,8 +3615,14 @@ impl Mailbox {
             // Back into the account it was sent from, while the copy of what was sent may be in
             // its Sent Items: that copy is no longer deleted, and the copy waits to go up as it
             // did, found there first and followed by the message wherever it lies (#2657 review).
-            let marker =
-                if self.sent_copy_back(id, to_account) { marker.replacen("mailcraft-place-", crate::sync::SENT_COPY_MARKER, 1) } else { marker };
+            // A signed one's goes up only as the signed bytes it went as, as before (#2657 review).
+            let marker = if self.sent_copy_back(id, to_account) {
+                let signed = self.message(id).is_some_and(|m| m.sent_signed);
+                let start = if signed { crate::sync::SENT_SIGNED_COPY_MARKER } else { crate::sync::SENT_COPY_MARKER };
+                marker.replacen("mailcraft-place-", start, 1)
+            } else {
+                marker
+            };
             let (uid, synced) = self.imap_side(id, folder, to_account, remote, waits)?;
             let m = self.message_mut(id)?;
             // Being moved out of where it lay first, it goes on being moved out of there.
