@@ -1215,6 +1215,10 @@ fn a_copy_given_up_with_sent_gone_or_unopenable_is_said_once() {
         assert!(!rig.waits(id), "{case}");
         assert_eq!(kept_here_said(&said, "No Sent"), 1, "{case}: {said:?}");
         assert_eq!(rig.here("No Sent"), 1, "{case}");
+        if case == "gone" {
+            // (Nothing will show there: the notice says only that the message stays here.)
+            assert_eq!(maybe_there_said(&said, "No Sent"), 0, "{case}: {said:?}");
+        }
         if case == "unopenable" {
             // (It is there: the notice says it may be, never that it isn't.)
             assert_eq!((maybe_there_said(&said, "No Sent"), rig.copies_there("No Sent")), (1, 1), "{case}: {said:?}");
@@ -1223,7 +1227,8 @@ fn a_copy_given_up_with_sent_gone_or_unopenable_is_said_once() {
 }
 
 /// A copy given up on that the server never kept, its message deleted for good or moved off the
-/// account: the deletion of a copy that may be there doesn't wait for ever (#2657 review).
+/// account: the deletion of a copy that may be there doesn't wait for ever; it is let go of at
+/// the next reading of Sent Items in full (#2657 review).
 #[test]
 fn a_copy_given_up_and_never_kept_leaves_no_change_waiting_when_its_message_goes() {
     for off in ["delete", "off"] {
@@ -1242,10 +1247,93 @@ fn a_copy_given_up_and_never_kept_leaves_no_change_waiting_when_its_message_goes
             let local = rig.s.mailbox.folder_of_kind(home, FolderKind::Inbox).unwrap();
             rig.s.run("mail.move", &json!({"id": id, "folder": local})).unwrap();
         }
-        for _ in 0..3 {
+        rig.sync();
+        // (Waiting until Sent Items is next read in full, which is due every hour.)
+        rig.s.clock.now = Some(1_800_000_000 + mailcraft_engine::cmd::graph_mail::FULL_SWEEP_EVERY + 1);
+        for _ in 0..2 {
             rig.sync();
         }
         assert!(!rig.s.mailbox.pending.iter().any(|p| p.source().1 == 0), "{off}: {:?}", rig.s.mailbox.pending);
         assert_eq!(rig.copies_in("", "Never kept"), 0, "{off}");
     }
+}
+
+/// An account whose server files what is sent itself (no copy is put there): the message, in
+/// Sent Items without a UID, is moved or deleted before the server's copy is there, and the copy
+/// comes later. `moved`: one message, in Projects, and the move reached the server. `deleted`: it
+/// stays deleted (#2657 review).
+fn a_copy_the_server_files_late(off: &str) {
+    let mut rig = Rig::new();
+    rig.s.run("account.edit", &json!({"id": rig.account, "skipSentAppend": true})).unwrap();
+    let id = rig.send("Filed late");
+    let mut said = rig.sync();
+    assert!(rig.in_sent_items(id) && rig.message(id).uid == 0 && rig.copies_there("Filed late") == 0);
+    let projects = rig.folder_named("Projects");
+    if off == "moved" {
+        rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+    } else {
+        rig.s.run("mail.deletePermanently", &json!({"ids": [id]})).unwrap();
+    }
+    said.extend(rig.sync());
+    {
+        let data = rig.smtp.world().delivered[0].data.clone();
+        let mut world = rig.imap.world();
+        let sent = world.mailbox("Sent");
+        let uid = sent.messages.iter().map(|m| m.uid).max().unwrap_or(0) + 100;
+        sent.messages.push(fake::FakeMessage {
+            uid,
+            flags: "\\Seen".into(),
+            internal_date: " 7-Jul-2025 09:00:00 +0000".into(),
+            body: data.into_bytes(),
+            claimed_size: None,
+        });
+    }
+    for _ in 0..3 {
+        said.extend(rig.sync());
+    }
+    assert!(!said.iter().any(|s| s.contains("could not be matched")), "{said:?}");
+    assert!(rig.s.mailbox.pending.is_empty(), "{:?}", rig.s.mailbox.pending);
+    if off == "moved" {
+        assert_eq!(rig.here("Filed late"), 1, "{said:?}");
+        let m = rig.message(id);
+        assert!(m.folder == projects && m.uid != 0, "{:?}", (m.folder, m.uid));
+        assert_eq!((rig.copies_in("Projects", "Filed late"), rig.copies_in("", "Filed late")), (1, 1));
+    } else {
+        assert_eq!((rig.here("Filed late"), rig.copies_in("", "Filed late")), (0, 0), "{said:?}");
+    }
+}
+
+#[test]
+fn a_copy_the_server_files_late_moved() {
+    a_copy_the_server_files_late("moved");
+}
+
+#[test]
+fn a_copy_the_server_files_late_deleted() {
+    a_copy_the_server_files_late("deleted");
+}
+
+/// A copy the server takes without saying where on every try, never found again (it drops the
+/// marker and the Message-ID), its message moved on here during each run: after the last try it
+/// is given up on as one that may be there, as the rules say (#2657 review).
+#[test]
+fn a_copy_taken_without_its_uid_while_moved_on_on_its_last_try_is_given_up_on() {
+    let mut rig = Rig::with(false);
+    rig.imap.world().strip_on_append = vec!["X-MailCraft-Place".into(), "Message-ID".into()];
+    let id = rig.send("Moved, last");
+    rig.imap.world().refuse = vec!["APPEND".into()];
+    rig.sync();
+    rig.imap.world().refuse.clear();
+    let folders = [rig.folder_named("Projects"), rig.s.mailbox.folder_of_kind(rig.account, FolderKind::Sent).unwrap()];
+    for turn in 0..3 {
+        if !rig.waits(id) {
+            break;
+        }
+        let mut request = sync_request(&rig.s, rig.account).unwrap();
+        request.password = PASSWORD.into();
+        rig.s.run("mail.move", &json!({"id": id, "folder": folders[turn % 2]})).unwrap();
+        apply_sync(&mut rig.s, mailcraft_net::sync(&request)).unwrap();
+    }
+    let m = rig.message(id);
+    assert!(!rig.waits(id) && rig.s.mailbox.sent_copy_given_up(m), "{:?}", (m.uid, m.synced, &m.placed, &rig.s.mailbox.queued));
 }
