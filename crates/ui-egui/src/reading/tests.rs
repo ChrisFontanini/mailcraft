@@ -4565,17 +4565,30 @@ fn a_narrow_signature_table_makes_room_for_its_wider_nested_table() {
                 <tr><td style='padding:0'>Customer Support Team</td></tr></table></td></tr></table>";
     for outer in [false, true] {
         let html = if outer {
-            format!("<table role='presentation' cellspacing='0'><tr><td style='padding:0'>{html}</td></tr></table>")
+            format!("<table role='presentation' cellspacing='0'><tr><td style='padding:0;background-color:#eeeeee'>{html}</td></tr></table>")
         } else {
             html.to_owned()
         };
+        if outer {
+            use mailcraft_html::{Block, BlockKind, Length};
+
+            let parsed = mailcraft_html::parse(&html);
+            let [Block { kind: BlockKind::Table(wrapper), .. }] = parsed.as_slice() else {
+                panic!("expected the parser to preserve the outer table");
+            };
+            assert_eq!(wrapper.width, None);
+            let [Block { kind: BlockKind::Table(signature), .. }] = wrapper.rows[0].cells[0].blocks.as_slice() else {
+                panic!("expected the signature table inside the wrapper");
+            };
+            assert_eq!(signature.width, Some(Length::Px(32)));
+        }
         let message = html_message(56, ("Support", "support@example.org"), "Signature", &html);
         in_frame(false, |ctx| {
             for (room, expected) in [(600.0, 342.0), (180.0, 180.0)] {
                 let laid = lay_out(ctx, &message, room);
                 let color = Color32::from_rgb(201, 228, 255);
                 let background = laid.items.iter().find(|i| matches!(i.kind, ItemKind::Fill { color: fill, .. } if fill == color)).unwrap();
-                assert!((background.rect.width() - expected).abs() < 1.0, "room {room}: {:?}", background.rect);
+                assert!((background.rect.width() - expected).abs() < 1.0, "outer {outer}, room {room}: {:?}", background.rect);
                 assert!(background.rect.max.x <= room + 0.5, "{:?}", background.rect);
                 let text = find_exact(&laid, "Customer Support Team");
                 assert!(text.rect.max.x <= background.rect.max.x + 0.5);
