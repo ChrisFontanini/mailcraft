@@ -2262,7 +2262,8 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     let moved_now = gmail_moved(mb, account, &result.gmail_moved);
     let lang = s.interface_language;
     gmail_refused(mb, account, (&result.gmail_refused, result.gmail_unsent), lang, &mut result.errors);
-    let mut kept_here = places_finished(mb, account, &mut on_server, &result.placed, &result.unplaced);
+    places_finished(mb, account, &mut on_server, &result.placed, &result.unplaced);
+    let mut kept_here = Vec::new();
     // A copy of a sent message waits a few runs at most (#2657).
     kept_here.extend(result.deferred.iter().take(MAX_PLACES).copied().filter(|id| sent_copy_tried(mb, account, *id)));
     kept_here.extend(sent_copies_that_cannot_go(mb, account));
@@ -2774,8 +2775,7 @@ fn deletes_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, del
 /// when it comes down. One moved on in the account meanwhile is moved there from where the
 /// server has it; one moved away, deleted or undone meanwhile has its copy deleted there again.
 /// One the server wouldn't take goes back to where it came from ([`super::graph_place::put_back`]).
-fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, placed: &[Placed], unplaced: &[Id]) -> Vec<Id> {
-    let mut kept_here = Vec::new();
+fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, placed: &[Placed], unplaced: &[Id]) {
     let waiting = |mb: &Mailbox, id: Id| {
         mb.queued.iter().position(|q| matches!(q, Queued::PlaceMessage { account: a, message, .. } if *a == account && *message == id))
     };
@@ -2873,10 +2873,10 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
     }
     for id in unplaced {
         let Some(at) = waiting(mb, *id).filter(|at| *at < mb.queued.len()) else { continue };
-        // The copy of a sent message the server wouldn't take (said already): the message stays
-        // where it is, on this computer only (#2657).
+        // The copy of a sent message the server wouldn't take, or that couldn't go (said already,
+        // with why: not said again, #2657 review): the message stays where it is.
         if matches!(mb.queued.get(at), Some(Queued::PlaceMessage { marker, .. }) if sent_copy(marker)) {
-            kept_here.push(*id);
+            sent_copy_kept_here(mb, account, *id);
             continue;
         }
         let (copy, from) = match mb.queued.remove(at) {
@@ -2885,7 +2885,6 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
         };
         super::graph_place::put_back(mb, *id, copy, from);
     }
-    kept_here
 }
 
 /// Messages moved into the account out of another IMAP account that are this server's messages

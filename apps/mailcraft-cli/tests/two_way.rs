@@ -923,9 +923,9 @@ fn an_imap_sent_copy_retry_requires_the_original_signed_bytes() {
         if lose_original {
             assert!(result.errors.iter().any(|e| e.contains("the original signed bytes are missing")), "{:?}", result.errors);
             assert!(r.server("Sent Items").is_empty(), "an unsigned copy must never be uploaded");
-            // Kept on this computer only, said once, and never tried again (#2657).
+            // Kept on this computer only, said once (one notice, #2657 review), and never tried again.
             let said = apply_sync(&mut r.s, result).unwrap()["errors"].to_string();
-            assert!(said.contains("won't be tried again"), "{said}");
+            assert!(said.contains("the original signed bytes are missing") && said.matches("Signed plans").count() == 1, "{said}");
             assert_eq!(r.waiting(), 0);
             assert!(!r.sync()["errors"].to_string().contains("Signed plans"));
             assert!(r.server("Sent Items").is_empty());
