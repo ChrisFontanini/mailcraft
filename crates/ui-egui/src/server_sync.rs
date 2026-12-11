@@ -312,6 +312,11 @@ impl MailApp {
                     if let Some(kept) = self.tokens.get_mut(&account) {
                         kept.refresh = tokens.refresh.clone();
                     }
+                    // (And the Graph run's own, which the next run takes first: the newest is kept
+                    // in memory whether or not it may be remembered.)
+                    if let Some(kept) = self.graph_tokens.get_mut(&account) {
+                        kept.refresh = tokens.refresh.clone();
+                    }
                 }
                 log::info!("sync: the owner allowed what his older sign-in lacked; the next jobs find out");
                 if tokens.sync_not_given {

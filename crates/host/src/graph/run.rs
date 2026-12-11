@@ -340,6 +340,7 @@ fn smtp_route(
         }
         Ok(tokens) => {
             let route = mailcraft_net::graph::SmtpRoute::outlook(&request.account, &tokens.access);
+            out.smtp_allowed = true;
             // (Its refresh token alone: the access token is for SMTP, never for Graph.)
             groups::hand_back(&mut out.tokens, Some(tokens));
             Some(route)

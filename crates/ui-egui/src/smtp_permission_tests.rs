@@ -44,7 +44,7 @@ fn window() -> (MailApp, Id, Runs, Arc<Mutex<bool>>) {
             let _ = pieces.send(GraphMailResult { account: req.account.id, email: req.account.email.clone(), ..Default::default() });
         }
         let smtp_consent_needed = *needed.lock().unwrap();
-        tx.send(GraphResult { account: req.account.id, smtp_consent_needed, ..Default::default() }).unwrap();
+        tx.send(GraphResult { account: req.account.id, smtp_consent_needed, smtp_allowed: !smtp_consent_needed, ..Default::default() }).unwrap();
         rx
     }));
     app.services.sync = Some(Box::new(|_req: mailcraft_model::sync::SyncRequest| mpsc::channel().1));
@@ -176,4 +176,31 @@ fn a_personal_accounts_page_that_gave_nothing_names_no_organisation() {
         other => panic!("{other:?}"),
     };
     assert!(why.starts_with("Microsoft doesn't let") && !why.contains("organisation"), "{why}");
+}
+
+/// A run that couldn't ask for a token at all (Microsoft busy) says nothing of the permission: the
+/// wait stays, with its Ask again. A mailbox opened in place of this one forgets it.
+#[test]
+fn a_run_that_couldnt_ask_leaves_the_wait_and_another_mailbox_forgets_it() {
+    let (mut app, owner, _, _) = window();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    app.dialog = None;
+    assert!(app.smtp_send_waiting(owner));
+    app.services.graph = Some(Box::new(move |req: GraphRequest| {
+        let (tx, rx) = mpsc::channel();
+        if let Some(pieces) = req.mail_pieces.clone() {
+            let _ = pieces.send(GraphMailResult { account: req.account.id, email: req.account.email.clone(), ..Default::default() });
+        }
+        tx.send(GraphResult { account: req.account.id, errors: vec!["Mail waits to be sent: busy".into()], ..Default::default() }).unwrap();
+        rx
+    }));
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    assert!(app.smtp_send_waiting(owner), "the wait stays");
+    // Another mailbox: its account ids may name others.
+    let other = app.session.mailbox.clone();
+    app.session.replace_mailbox(other, None);
+    app.drop_secrets_if_replaced();
+    assert!(!app.smtp_send_waiting(owner));
 }

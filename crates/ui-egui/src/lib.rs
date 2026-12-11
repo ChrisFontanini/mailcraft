@@ -5246,6 +5246,7 @@ impl MailApp {
             // mailbox's accounts, goes too: its account ids may name others here (#661).
             self.sync_asking.clear();
             self.sync_declined.clear();
+            self.smtp_send_waits.clear();
             self.shared_page_given.clear();
             self.shared_send_refused.clear();
             // And a mailbox from a file is held back until its servers are confirmed.
@@ -5651,7 +5652,9 @@ impl MailApp {
                 if let Some(said) = self.smtp_send_needs_permission(account) {
                     errors.push(said);
                 }
-            } else {
+            } else if result.smtp_allowed {
+                // (Only once a token for it was had: a run that couldn't ask, Microsoft busy, says
+                // nothing of the permission, and the wait stays with its Ask again.)
                 self.smtp_send_waits.remove(&account);
             }
             // No token for the mail: Microsoft wants the owner's say-so for it, or the sign-in has

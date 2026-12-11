@@ -99,6 +99,9 @@ pub struct GraphResult {
     /// doesn't cover `SMTP.Send` yet: none of it was sent (it waits, never through Graph); the
     /// window asks the owner once.
     pub smtp_consent_needed: bool,
+    /// A personal Microsoft account's run had a token for sending over SMTP (#2603): the
+    /// permission is there.
+    pub smtp_allowed: bool,
     /// A shared mailbox's run had mail to send, and the owner hasn't allowed sending from shared
     /// mailboxes yet (`Mail.Send.Shared`, #70): none of it was sent (it waits); the window asks.
     pub send_consent_needed: bool,
