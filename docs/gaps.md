@@ -115,6 +115,7 @@ For composing (gap 7), automatic sentence capitals follow the writing language a
 | 2026-11-23 | minor | Gap 14: Brazilian Portuguese as a preview language (Português do Brasil (pré-visualização)); Automatic follows `pt-BR` |
 | 2026-11-23 | patch | #566: gap 17: words in the message header are no longer among the rule conditions still to come; a rule with words in the header reads the header as it came, and of mail that came before it can't tell a word not found |
 | 2026-11-23 | patch | Gap 14: texts built in English (rule sentences, menus, task due dates, default category names) now go through the catalogue, #1821 |
+| 2026-11-22 | minor | Gap 3: a self-hosted IMAP server behind the owner's own identity provider can sign in with it; what is not done yet (no sign-in without a browser) |
 | 2026-11-22 | patch | #1842: gap 2: a move within an IMAP account can be undone after it reached the server |
 | 2026-11-22 | minor | Gap 14: Japanese as a preview language, on desktop only until the browser has a CJK font; Automatic follows `ja-JP` |
 | 2026-11-22 | patch | Gap 18: twenty-three releases published, v0.14.0 the newest |
@@ -146,6 +147,7 @@ For composing (gap 7), automatic sentence capitals follow the writing language a
 | 2026-11-16 | patch | Gap 19: `mailto:` links and sharing into a new message on Android (MB3.10) |
 | 2026-11-16 | minor | Czech as a preview language (Čeština (náhled)). |
 | 2026-11-16 | patch | Gap 10: a zone Microsoft 365 has no name for is sent by the calendar's clock, UTC only when that has none either (#1130) |
+| 2026-11-15 | minor | Gap 17: many senders at once from a list of them (#1207, Folder › Clean Up › Senders) |
 | 2026-11-15 | minor | #565: gap 6: an SVG picture (attached, written into the message, or on the web once asked for) is drawn when it is a flat drawing, with nothing it refers to loaded; an `<svg>` element in the message is still not drawn |
 | 2026-11-15 | minor | Gap 7: the composer's and the signature editor's font menu offers every family installed on this computer, with a field to find one among them (#1493) |
 | 2026-11-15 | patch | Gaps 14, 17 and 18: twenty-two releases to v0.13.0, the template's 3,623 texts, 68 of 315 in-scope rows, Snooze's first part (commands only) |
@@ -212,6 +214,7 @@ For composing (gap 7), automatic sentence capitals follow the writing language a
 | 2026-11-08 | patch | #30 part 1: gap 16: signed and encrypted messages keep the bytes they came as (well-formed only; 64 MB a message, 1 GB a mailbox), and a move onto another IMAP server, Save Message As and Forward as Attachment write their body as it came under a header written from the message; rough edges: the move note says so, that a moved copy carries no DKIM signature or ARC seal, and that a copy into a Microsoft mailbox is still made from its parts; the bytes stay named until a download brings them, are asked for again once, and a move waits for them from the copy it came from, which stays until it has brought them (a refusal is asked again, ever less often, over at least a day; a refusal past that, bytes too big to take or no room here hold the move, the status bar says why, and Check again asks once more; the copy it came from goes only once the bytes were written into the copy where it is now, are read whole from the disk here then (in memory only once saved), or that copy brought none, also when it is moved on, and an undo of a move on that can't put it back says why); a message with a part sent as `binary` goes onto an IMAP server made from its parts |
 | 2026-11-07 | patch | Gap 14: why an IMAP or SMTP server couldn't be used is said in the interface language wherever the window shows it, a server's own reason as the server wrote it, #872 |
 | 2026-11-07 | patch | AU3-V1: gap 5: Autodiscover asks before the sign-in goes to any host in the owner's domain but its Autodiscover host and the hosts its SRV record names, naming the host whole |
+| 2026-11-05 | minor | #580 part 3: gap 7: File › Signatures has the Basic Text buttons |
 | 2026-11-05 | minor | #653: rough edges: Mail to keep offline for IMAP accounts; what is left (Download messages in full, the list size of a preview, headers in the mailbox file) |
 | 2026-11-05 | minor | #580 part 2: gap 7: alignment from the ribbon and Ctrl+L/E/R; a picture's corners on an aligned line |
 | 2026-11-05 | minor | #580: gap 7: paragraphs aligned left, centred or right, by command so far |
