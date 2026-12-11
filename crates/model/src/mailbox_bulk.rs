@@ -135,6 +135,8 @@ impl Mailbox {
             let waits = match first.get(id) {
                 Some(at) => Waits::MoveAt(*at),
                 None if queued.contains(id) => Waits::Unknown,
+                // (A copy of what was sent given up on may be there still, #2657 review.)
+                None if self.message(*id).is_some_and(|m| self.sent_copy_given_up(m)) => Waits::Unknown,
                 None => Waits::Nothing,
             };
             self.move_anyway(*id, *folder, waits)?;
@@ -154,7 +156,8 @@ impl Mailbox {
                 m.uid,
                 m.message_id.clone(),
                 (!m.message_id.is_empty()).then(|| MailIdentity::of(m)),
-                awaits_its_copy(m, m.synced) || self.sent_copy_given_up(m),
+                // (One given up on goes from the mailbox for sent mail: `sent_copy_gone_after`.)
+                awaits_its_copy(m, m.synced),
             )
         };
         self.queue_graph_delete_in(id, true, r);

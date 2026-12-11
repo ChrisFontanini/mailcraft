@@ -544,6 +544,8 @@ pub(crate) fn keep_in_step(mut out: Mailbox, touched: &Touched, now: &Mailbox, l
     // Reminders kept for a sent copy to come down are what was learnt of the server, not the owner's
     // change: an undo leaves them as they are now (#948).
     out.follow_ups_pending = now.follow_ups_pending.clone();
+    // So are the copies of what was sent given up on, still to be told of (#2657 review).
+    out.sent_copies_unsaid = now.sent_copies_unsaid.clone();
     // Mail set aside with a folder its server deleted waits for the delta that lists it elsewhere
     // (#2400): what the server did, not the owner, so an undo leaves it as it is now; but for the
     // accounts the undo takes away, whose mail goes with them, and the categories the change

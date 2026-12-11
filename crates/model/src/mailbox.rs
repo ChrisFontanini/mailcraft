@@ -1619,6 +1619,12 @@ pub struct Mailbox {
     /// can't be worked out by comparing ([`Queued`]), oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::sync::lenient_list")]
     pub queued: Vec<Queued>,
+    /// Messages of IMAP accounts whose copy of what was sent was given up on after a try that may
+    /// have put it there all the same (#2657): the owner is told at the end of the account's next
+    /// whole run, unless the copy has come down by then. Kept in the file, so that a program
+    /// closed before then still tells.
+    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::sync::lenient_list")]
+    pub sent_copies_unsaid: Vec<Id>,
     /// The lists of categories of the Microsoft accounts, each made at the first read of its
     /// server's list ([`Mailbox::start_account_categories`], #633), by the id of the account. An
     /// account with none (IMAP, this computer, a Microsoft account not read yet) has
@@ -1804,6 +1810,7 @@ impl Default for Mailbox {
             favorites_from_server: Vec::new(),
             search_favorites: Vec::new(),
             queued: Vec::new(),
+            sent_copies_unsaid: Vec::new(),
             account_categories: BTreeMap::new(),
             server_categories: BTreeMap::new(),
             synced_categories: BTreeMap::new(),
@@ -3194,7 +3201,11 @@ impl Mailbox {
         // Of one that isn't whole here, the server's is all there is.
         let whole = !m.only_a_part_here();
         // (Within its account only: off it, that copy is the one that waited, #2657 review.)
-        let awaiting = awaits_its_copy(m, synced) || (account == from_account && self.sent_copy_given_up(m));
+        let given_up = account == from_account && self.sent_copy_given_up(m);
+        let awaiting = awaits_its_copy(m, synced) || given_up;
+        // (A copy of what was sent given up on is in the mailbox for sent mail, wherever the
+        // message went here since, #2657 review.)
+        let lay_in = if given_up { self.folder_of_kind(from_account, FolderKind::Sent).unwrap_or(was_in) } else { was_in };
         let waiting = self.waiting(id, waits);
         let owner = waiting.and_then(|at| self.pending.get(at)).map(Pending::account);
         // A move under way goes on wherever the message goes next, whole here or not: it was whole
@@ -3217,7 +3228,7 @@ impl Mailbox {
                 }
             }
             _ => {
-                let from = self.folder(was_in).filter(|f| f.account == from_account && !f.remote.is_empty()).map(|f| f.remote.clone());
+                let from = self.folder(lay_in).filter(|f| f.account == from_account && !f.remote.is_empty()).map(|f| f.remote.clone());
                 if let (Some(from), true, true) = (from.clone(), uid != 0, starts) {
                     self.pending.push(Pending::Move { account: from_account, message: id, from, uid, synced, to: folder });
                 } else if let Some(from) = from.filter(|_| uid == 0 && starts && awaiting) {
@@ -3419,7 +3430,7 @@ impl Mailbox {
     }
 
     /// `id` leaves its account (deleted for good, moved out of it) while the copy of what was sent
-    /// waits to go up: a run whose answer was lost may have put that copy in the account's
+    /// waits to go up, or was given up on when it may be there ([`Mailbox::sent_copy_given_up`]): a run whose answer was lost may have put that copy in the account's
     /// mailbox for sent mail all the same. The deletion that takes it from there once it comes
     /// down, found by its Message-ID ([`Pending::Delete`] with UID 0), so that it never comes back
     /// as the message (#2657). None when no such copy waits.
@@ -3431,7 +3442,7 @@ impl Mailbox {
             matches!(q, Queued::PlaceMessage { account, message, marker, .. }
                 if *account == m.account && *message == id && marker.starts_with(crate::sync::SENT_COPY_MARKER))
         };
-        if !self.queued.iter().any(waits) {
+        if !self.queued.iter().any(waits) && !self.sent_copy_given_up(m) {
             return None;
         }
         let from = self.folder_of_kind(m.account, FolderKind::Sent).and_then(|f| self.folder(f)).map(|f| f.remote.clone())?;
@@ -3468,7 +3479,7 @@ impl Mailbox {
     /// Whether `m`'s copy of what was sent went up on its last try without the server saying where,
     /// and is no longer waited for to go up: it carries the copy's marker still, and is known by
     /// its Message-ID when the copy comes down, as one waiting for its copy is (#2657 review).
-    pub(crate) fn sent_copy_given_up(&self, m: &Message) -> bool {
+    pub fn sent_copy_given_up(&self, m: &Message) -> bool {
         m.uid == 0
             && m.synced.is_some()
             && !m.message_id.is_empty()
@@ -3500,10 +3511,10 @@ impl Mailbox {
         if waits.may() {
             let gone_after = self.sent_copy_gone_after(id);
             // (Whether that copy was to go up only as signed bytes, kept for its way back.)
+            let signed_marker = |marker: &str| marker.starts_with(crate::sync::SENT_SIGNED_COPY_MARKER);
             let signed = gone_after.is_some()
-                && self.queued.iter().any(|q| {
-                    matches!(q, Queued::PlaceMessage { message, marker, .. } if *message == id && marker.starts_with(crate::sync::SENT_SIGNED_COPY_MARKER))
-                });
+                && (self.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, marker, .. } if *message == id && signed_marker(marker)))
+                    || self.message(id).is_some_and(|m| signed_marker(&m.placed)));
             self.queued.retain(|q| !matches!(q, Queued::PlaceMessage { message, .. } if *message == id));
             if gone_after.is_some()
                 && let Ok(m) = self.message_mut(id)

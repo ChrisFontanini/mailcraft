@@ -17,7 +17,7 @@ use fake::{Fake, FakeImap, FakeMailbox, FakeSmtp, ImapWorld, SmtpWorld};
 use mailcraft_engine::Session;
 use mailcraft_engine::cmd::account::{SyncTotals, apply_sync, apply_sync_part, sync_request};
 use mailcraft_model::sync::SyncResult;
-use mailcraft_model::{FolderKind, Id, Mailbox, Message, Queued};
+use mailcraft_model::{FolderKind, Id, Mailbox, Message, Pending, Queued};
 use serde_json::json;
 
 const PASSWORD: &str = "hunter2";
@@ -141,7 +141,15 @@ impl Rig {
 
     /// Its copy waits to go up.
     fn waits(&self, id: Id) -> bool {
-        self.s.mailbox.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, .. } if *message == id))
+        // (A wait given up on is no longer going up: it is only looked for, #2657 review.)
+        let going = |tries: u8| tries < mailcraft_model::sync::MAX_TRIES;
+        self.s.mailbox.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, tries, .. } if *message == id && going(*tries)))
+    }
+
+    /// The mailbox saved and opened again, as the program closed and started.
+    fn reopen(&mut self) {
+        let stored = serde_json::to_vec(&self.s.mailbox).unwrap();
+        self.s = Session::at(serde_json::from_slice(&stored).unwrap(), 1_800_000_000, 0);
     }
 
     /// How many copies the server's mailbox for sent mail has of the message `subject`.
@@ -967,4 +975,164 @@ fn a_final_refusal_ending_a_sentence_reads_well() {
     let errors = rig.sync();
     let lines: Vec<&String> = errors.iter().filter(|e| e.contains("Full stop")).collect();
     assert!(lines.len() == 1 && lines[0].ends_with("Mailbox is full. It won't be tried again."), "{errors:?}");
+}
+
+/// Every APPEND of the copy drops the line; the piece that gives it up is taken in and the window
+/// closed before the run's last piece. Opened again, a later run tells the owner, once (#2657
+/// review).
+#[test]
+fn a_copy_given_up_before_the_window_closed_is_said_after_it_opens_again() {
+    for undone in [false, true] {
+        let mut rig = Rig::new();
+        let id = rig.send("Closed early");
+        rig.imap.world().hang_up_on = Some("APPEND".into());
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            said.extend(rig.sync());
+        }
+        assert!(rig.waits(id));
+        if undone {
+            let home = rig.s.mailbox.add_account(mailcraft_model::Account { name: "This computer".into(), ..Default::default() });
+            rig.s.run("folder.new", &json!({"account": home, "name": "Undone"})).unwrap();
+        }
+        rig.sync_cut_after(|piece| piece.deferred.contains(&id));
+        assert!(!rig.waits(id));
+        assert_eq!(kept_here_said(&said, "Closed early"), 0, "{said:?}");
+        if undone {
+            // (An undo of the owner's change made before the give-up.)
+            rig.s.run("edit.undo", &json!({})).unwrap();
+        }
+        rig.reopen();
+        rig.imap.world().hang_up_on = None;
+        let before = appends(&rig);
+        for _ in 0..2 {
+            said.extend(rig.sync());
+        }
+        if undone {
+            // (The undo brought the wait back: the copy went up after all, and nothing is said.)
+            assert_eq!(kept_here_said(&said, "Closed early"), 0, "{said:?}");
+            assert_eq!((appends(&rig), rig.copies_there("Closed early"), rig.here("Closed early")), (before + 1, 1, 1));
+        } else {
+            assert_eq!(kept_here_said(&said, "Closed early"), 1, "{said:?}");
+            assert_eq!((appends(&rig), rig.copies_there("Closed early"), rig.here("Closed early")), (before, 0, 1));
+        }
+    }
+}
+
+/// A copy given up on after the server may have kept it (it did: the line went after), before it
+/// came down, the message in Projects (moved there before or after the give-up); then moved on
+/// within the account, off it, or deleted for good: the copy is taken from the server's Sent,
+/// where it is, and doesn't come back here (#2657 review).
+#[test]
+fn a_copy_given_up_that_may_be_there_goes_with_its_message_from_any_folder() {
+    for uidplus in [true, false] {
+        for early in [true, false] {
+            for off in ["within", "off", "delete"] {
+                let case = format!("uidplus: {uidplus}, moved early: {early}, {off}");
+                let mut rig = Rig::with(uidplus);
+                let archive = rig.s.run("folder.new", &json!({"account": rig.account, "name": "Kept"})).unwrap()["id"].as_u64().unwrap();
+                rig.sync();
+                let id = rig.send("Gone after");
+                let projects = rig.folder_named("Projects");
+                rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+                for _ in 0..3 {
+                    rig.sync();
+                }
+                if early {
+                    rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+                }
+                rig.imap.world().answers.clear();
+                rig.imap.world().hang_up_after = Some("APPEND".into());
+                rig.sync_cut_after(|piece| piece.deferred.contains(&id));
+                rig.imap.world().hang_up_after = None;
+                assert_eq!(rig.copies_in("Sent", "Gone after"), 1, "{case}");
+                if !early {
+                    rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+                }
+                match off {
+                    "within" => {
+                        rig.s.run("mail.move", &json!({"id": id, "folder": archive})).unwrap();
+                    }
+                    "off" => {
+                        let home = rig.s.mailbox.add_account(mailcraft_model::Account { name: "This computer".into(), ..Default::default() });
+                        let local = rig.s.mailbox.folder_of_kind(home, FolderKind::Inbox).unwrap();
+                        rig.s.run("mail.move", &json!({"id": id, "folder": local})).unwrap();
+                    }
+                    _ => {
+                        rig.s.run("mail.deletePermanently", &json!({"ids": [id]})).unwrap();
+                    }
+                }
+                for _ in 0..3 {
+                    rig.sync();
+                }
+                if off == "within" {
+                    assert_eq!(
+                        (
+                            rig.here("Gone after"),
+                            rig.copies_in("", "Gone after"),
+                            rig.copies_in(&rig.s.mailbox.folder(archive).unwrap().remote, "Gone after")
+                        ),
+                        (1, 1, 1),
+                        "{case}"
+                    );
+                    assert_eq!(rig.message(id).folder, archive, "{case}");
+                } else {
+                    // (Moved out to this computer, the server's copy may go only once the message
+                    // is saved here, by the move out that waits with its UID.)
+                    let held = rig.s.mailbox.pending.iter().any(|p| matches!(p, Pending::Move { message, uid, .. } if *message == id && *uid != 0));
+                    let copies = rig.copies_in("", "Gone after");
+                    assert!(
+                        rig.here("Gone after") == 0 && (copies == 0 || (off == "off" && held && copies == 1)),
+                        "{case}: {copies} {:?}",
+                        rig.s.mailbox.pending
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The same moved off the account in the middle of the run that gives it up.
+#[test]
+fn a_copy_given_up_mid_run_and_moved_off_the_account_does_not_come_back() {
+    let mut rig = Rig::new();
+    let id = rig.send("Mid-run");
+    rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+    for _ in 0..3 {
+        rig.sync();
+    }
+    rig.imap.world().answers.clear();
+    rig.imap.world().hang_up_after = Some("APPEND".into());
+    let home = rig.s.mailbox.add_account(mailcraft_model::Account { name: "This computer".into(), ..Default::default() });
+    let local = rig.s.mailbox.folder_of_kind(home, FolderKind::Inbox).unwrap();
+    rig.sync_doing(
+        |piece| piece.deferred.contains(&id),
+        |s| {
+            s.run("mail.move", &json!({"id": id, "folder": local})).unwrap();
+        },
+    );
+    for _ in 0..3 {
+        rig.sync();
+    }
+    assert_eq!((rig.here("Mid-run"), rig.copies_in("", "Mid-run")), (0, 0));
+    assert_eq!(rig.message(id).folder, local);
+}
+
+/// A copy the server took without saying where (no UIDPLUS), the program closed before it came
+/// down; next time it can't go from here: it may be there, so it keeps its marker, comes down as
+/// the message, and nothing false is said (#2657 review).
+#[test]
+fn a_copy_taken_without_its_uid_that_then_cannot_go_is_still_known() {
+    let mut rig = Rig::with(false);
+    let id = rig.send("Taken, then stuck");
+    rig.sync_cut_after(|piece| piece.placed.iter().any(|p| p.message == id));
+    assert!(rig.waits(id));
+    assert_eq!(rig.copies_there("Taken, then stuck"), 1);
+    rig.s.mailbox.message_mut(id).unwrap().sealed_draft = true;
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        said.extend(rig.sync());
+    }
+    assert_eq!(kept_here_said(&said, "Taken, then stuck"), 0, "{said:?}");
+    assert_eq!((rig.here("Taken, then stuck"), rig.copies_there("Taken, then stuck"), appends(&rig)), (1, 1, 1));
 }
