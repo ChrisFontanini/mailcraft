@@ -480,6 +480,8 @@ pub(crate) struct SmtpWorld {
     pub(crate) busy_sign_in: bool,
     /// Take a message in, and hang up without answering: the client can't know whether it went.
     pub(crate) hang_up_after_data: bool,
+    /// Hang up on MAIL FROM, before any of the message is asked for.
+    pub(crate) hang_up_on_mail: bool,
     pub(crate) delivered: Vec<Delivery>,
     /// Every line received (not the messages).
     pub(crate) log: Vec<String>,
@@ -1389,6 +1391,9 @@ fn serve_smtp(stream: TcpStream, shared: Arc<Mutex<SmtpWorld>>) {
                 continue;
             }
         } else if upper.starts_with("MAIL FROM:") {
+            if world.hang_up_on_mail {
+                return;
+            }
             if ((world.auth && !world.auth_optional) || !world.token.is_empty()) && !signed_in {
                 "530 5.7.0 sign in first".to_string()
             } else {

@@ -306,3 +306,51 @@ fn a_delivery_receipt_that_cant_be_asked_for_is_said() {
     assert_eq!(only(&all).outcome, SendOutcome::Sent);
     assert!(all.errors.is_empty(), "{:?}", all.errors);
 }
+
+/// I4: cut off before any of the message was handed over (on MAIL FROM): nothing reached the
+/// server, and it waits for the next run, never held as one that may have gone.
+#[test]
+fn cut_off_before_the_message_was_handed_over_it_waits() {
+    let server = StandIn::start().unwrap();
+    let smtp = Fake::smtp(SmtpWorld { hang_up_on_mail: true, ..world() });
+    let all = run(&server, Some(&route(&smtp)), vec![up(message(5), "")]);
+    assert!(all.sent.is_empty(), "it waits: {:?}", all.sent);
+    assert!(smtp.world().delivered.is_empty());
+    assert!(server.state().sent.is_empty());
+}
+
+/// I4: an answer after the message that makes no sense: whether it went is not known, so it is held
+/// as one that may have gone, never sent again by itself.
+#[test]
+fn an_answer_after_the_message_that_makes_no_sense_holds_it_as_may_have_gone() {
+    let server = StandIn::start().unwrap();
+    let smtp = Fake::smtp(SmtpWorld { after_data: "xyz".into(), ..world() });
+    let all = run(&server, Some(&route(&smtp)), vec![up(message(5), "")]);
+    assert_eq!(only(&all).outcome, SendOutcome::Held { lost: true, why: String::new() }, "{:?}", all.errors);
+    // A 4xx after it: refused, known not to have gone, and tried again next run.
+    let smtp = Fake::smtp(SmtpWorld { after_data: "451 4.3.0 try again later".into(), ..world() });
+    let all = run(&server, Some(&route(&smtp)), vec![up(message(6), "")]);
+    assert!(all.sent.is_empty(), "{:?}", all.sent);
+}
+
+/// I7: Drafts answering with something that can't be read is no "not there": the message whose
+/// draft was to be found waits, and nothing is handed over. An empty list is "not there".
+#[test]
+fn a_draft_lookup_that_cant_be_read_leaves_the_message_waiting() {
+    for (answer, goes) in [("{}", false), (r#"{"value":[{"parentFolderId":"d"}]}"#, false), ("not json", false), (r#"{"value":[]}"#, true)] {
+        let fake = crate::fake::FakeHttp::answering(crate::fake::json_answer("200 OK", answer));
+        let graph = crate::graph::Graph::at(&fake.url(""), TOKEN).unwrap();
+        let smtp = Fake::smtp(world());
+        let send = SendUp { discard_marker: "mailcraft-draft-t-5-1".into(), ..up(message(5), "") };
+        let (mut out, mut errors) = (Vec::new(), Vec::new());
+        super::smtp_send::sends(&graph, &route(&smtp), &[send], &mut out, &mut errors).unwrap();
+        if goes {
+            assert_eq!(out.len(), 1, "{answer}: {errors:?}");
+            assert_eq!(out[0].outcome, SendOutcome::Sent);
+        } else {
+            assert!(out.is_empty(), "{answer}: it waits {out:?}");
+            assert!(smtp.world().delivered.is_empty(), "{answer}: nothing handed over");
+            assert!(errors.iter().any(|e| e.contains("its draft on the server couldn't be found")), "{answer}: {errors:?}");
+        }
+    }
+}

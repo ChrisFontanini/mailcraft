@@ -188,9 +188,11 @@ fn outcome_of(smtp: &mailcraft_proto::smtp::Smtp<crate::transport::Stream<'_>>, 
         // that isn't one, nobody to send it to).
         NetError::Config(_) => SendOutcome::Held { lost: false, why: e.said().to_string() },
         _ if refused_for_good(smtp, account, e) => SendOutcome::Held { lost: false, why: e.said().to_string() },
-        // Cut off once it was handed over: whether it went is not known (AU3-26).
-        NetError::Proto(ProtoError::Io(_)) | NetError::Tls { .. } => SendOutcome::Held { lost: true, why: String::new() },
-        // "Later" (4xx), or a sign-in wanted in the middle of a session: tried again next run.
+        // Handed over and no answer that refused it (cut off, or an answer that makes no sense):
+        // whether it went is not known (AU3-26). Never sent again by itself.
+        _ if smtp.may_have_gone() => SendOutcome::Held { lost: true, why: String::new() },
+        // Nothing of it reached the server (cut off before DATA), "later" (4xx), or a sign-in
+        // wanted in the middle of a session: tried again next run.
         _ => SendOutcome::Waits,
     }
 }
