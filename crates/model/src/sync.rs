@@ -983,10 +983,6 @@ pub struct SyncResult {
     /// waits from the run that sent it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub maybe_placed: Vec<Id>,
-    /// The run read the server's mailbox for sent mail through: what changed there is in
-    /// `folders`, or nothing had (#2657 review).
-    #[serde(skip_serializing_if = "is_false")]
-    pub sent_read: bool,
     /// What became of [`SyncRequest::gmail_moves`]: the moves Gmail took (#911). One that isn't
     /// here failed (see `errors`) or wasn't tried, and is asked for again next time.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1127,7 +1123,6 @@ impl SyncResult {
             unplaced: _,
             deferred: _,
             maybe_placed: _,
-            sent_read: _,
             gmail_moved: _,
             gmail_refused: _,
             gmail_unsent: _,
@@ -1177,7 +1172,6 @@ impl SyncResult {
         self.unplaced.extend(later.unplaced);
         self.deferred.extend(later.deferred);
         self.maybe_placed.extend(later.maybe_placed);
-        self.sent_read |= later.sent_read;
         self.gmail_moved.extend(later.gmail_moved);
         self.gmail_refused.extend(later.gmail_refused);
         self.gmail_unsent = self.gmail_unsent.saturating_add(later.gmail_unsent);

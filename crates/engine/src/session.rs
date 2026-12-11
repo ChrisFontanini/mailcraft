@@ -1456,10 +1456,6 @@ pub struct Session {
     /// as new as the first (#566). Let go of with the run's last piece (an Inbox pass's: its own),
     /// a run that ends without it ([`Session::end_run_unfinished`]), an undo, or another mailbox.
     pub(crate) run_had: std::collections::HashMap<Id, std::collections::HashSet<String>>,
-    /// The accounts whose run under way has read their Sent Items: only its last piece tells of
-    /// copies of what was sent given up on that haven't come down (#2657 review). Let go of as
-    /// [`Session::run_had`] is. Never saved.
-    pub(crate) sent_items_read: std::collections::HashSet<Id>,
     /// Messages of Microsoft and JMAP accounts the server wouldn't give whole this session (or, for
     /// JMAP, said it no longer has), by account and server id: the background passes them over
     /// (opening one still asks). Never saved.
@@ -1864,7 +1860,6 @@ impl Session {
             ews_run_cut: Default::default(),
             ews_run_read: Default::default(),
             run_had: Default::default(),
-            sent_items_read: Default::default(),
             graph_unfetchable: Default::default(),
             kept_for_now: Default::default(),
             openings: 0,
@@ -4377,7 +4372,6 @@ impl Session {
         self.graph_aside_full.clear();
         self.graph_listed_short.clear();
         self.run_had.clear();
-        self.sent_items_read.clear();
         self.jmap_read.clear();
         self.jmap_calendars_read.clear();
         self.auto_replies.clear();
@@ -4559,7 +4553,6 @@ impl Session {
     /// its next run starts from what it has then (#566).
     pub fn end_run_unfinished(&mut self, account: Id) {
         self.run_had.remove(&account);
-        self.sent_items_read.remove(&account);
     }
 
     /// Forget every undo and redo step: the mailbox as it was then is not what the mail server
@@ -4695,7 +4688,6 @@ impl Session {
         self.ews_run_cut.clear();
         self.ews_run_read.clear();
         self.run_had.clear();
-        self.sent_items_read.clear();
         let mail = u.mail;
         let cur = Undo {
             token: u.token,

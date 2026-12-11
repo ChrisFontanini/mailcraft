@@ -4399,6 +4399,12 @@ msgstr "Impossible de relever le nouveau courrier"
 msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
 msgstr "Impossible de confirmer que le serveur a une copie de « {subject} », et ce ne sera pas retenté : le message reste ici."
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again."
+msgstr "Impossible de confirmer que le serveur a conservé une copie de '{subject}' dans Éléments envoyés ; si c'est le cas, elle y apparaîtra. Ce ne sera pas réessayé."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy

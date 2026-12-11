@@ -1574,6 +1574,9 @@ pub fn sync_request(s: &Session, account: Id) -> Result<SyncRequest, CmdError> {
     }
     let mut again = super::imap_again::wanted(&s.mailbox, account, s.now());
     let now = s.now();
+    // A folder a change waits with UID 0 for a copy in is read in full, so that the change is
+    // settled, or let go of, by this run rather than by the next full sweep (#2657 review).
+    let awaited: HashSet<&str> = s.mailbox.pending.iter().filter(|p| p.account() == account && p.source().1 == 0).map(|p| p.source().0).collect();
     let folders = s
         .mailbox
         .folders
@@ -1591,7 +1594,9 @@ pub fn sync_request(s: &Session, account: Id) -> Result<SyncRequest, CmdError> {
             again: again.remove(&f.id).unwrap_or_default(),
             failing: f.failing.iter().take(MAX_FAILING).map(|(uid, tries)| (*uid, *tries)).collect(),
             // Good to pass the folder over by until the next reading in full is due (#276).
-            status: f.imap_status.filter(|st| (0..super::graph_mail::FULL_SWEEP_EVERY).contains(&now.saturating_sub(st.at))),
+            status: f
+                .imap_status
+                .filter(|st| (0..super::graph_mail::FULL_SWEEP_EVERY).contains(&now.saturating_sub(st.at)) && !awaited.contains(f.remote.as_str())),
         })
         .collect();
     let (ops, _) = remote_ops(s, account, MAX_OPS);
@@ -2125,14 +2130,7 @@ fn apply_sync_piece(s: &mut Session, run: &mut SyncTotals, mut result: SyncResul
     };
     let (partial, stopped) = (result.partial, result.stopped);
     let pushed = result.pushed_count();
-    if result.sent_read {
-        s.sent_items_read.insert(account);
-    }
     let (counts, sent) = if result.has_news() { take_in_news(s, account, &mut result) } else { (Counts::default(), 0) };
-    // (Only after a run that read Sent Items: one that failed before says nothing of them.)
-    if !partial && s.sent_items_read.remove(&account) {
-        sent_copies_not_seen(&mut s.mailbox, account, s.interface_language, &mut result.errors);
-    }
     // Looking at a folder says which of how many it is.
     let folders = result.step.as_ref().filter(|step| step.stage == SyncStage::Checking).map(|step| (step.done, step.total));
     let piece = Piece {
@@ -2271,9 +2269,7 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     gmail_refused(mb, account, (&result.gmail_refused, result.gmail_unsent), lang, &mut result.errors);
     places_finished(mb, account, &mut on_server, &result.placed, &result.unplaced);
     // A copy of a sent message waits a few runs at most (#2657; the rules: above
-    // `nowhere_for_sent_copies`). One a try may have put there all the same is given up on still
-    // carrying its marker, and the owner is told at the run's last piece if it hasn't come down
-    // by then; any other is kept here only, and said at once.
+    // `nowhere_for_sent_copies`); given up on, the owner is told at once.
     sent_copies_maybe_placed(mb, account, &result.maybe_placed);
     let tried: Vec<Id> = result.deferred.iter().take(MAX_PLACES).copied().filter(|id| sent_copy_tried(mb, account, *id)).collect();
     give_up_sent_copies(mb, account, &tried, lang, &mut result.errors);
@@ -2552,32 +2548,35 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
 //
 // `stored`: a try may have put it there all the same: it ended during or after its APPEND
 // (`SyncResult::maybe_placed`), or the server took it without saying where (`places_finished`).
-// It stays set across tries. Every give-up goes by it (`give_up_sent_copies`), whatever ends the
-// wait: its last try deferred, the message can't go from here (`sent_copies_that_cannot_go`), or
-// Sent Items follows no mailbox (`nowhere_for_sent_copies`):
-// - `stored`: "may be there": the marker is kept (`sent_copy_given_up`), the message goes into
-//   `Mailbox::sent_copies_unsaid` (saved with the mailbox; let go of when its account no longer
-//   syncs over IMAP), and the owner is told at the end of the account's next run that read Sent
-//   Items (`Session::sent_items_read`, `sent_copies_not_seen`) if it is still given up on.
-// - not `stored`: "not there": both fields cleared (`sent_copy_kept_here`), told at once.
+// It stays set across tries. A wait is given up on when its last try is deferred, when the
+// message can't go from here (`sent_copies_that_cannot_go`), or when Sent Items follows no
+// mailbox (`nowhere_for_sent_copies`), all through `give_up_sent_copies`, which tells the owner
+// at once, once, in the piece that gives it up:
+// - `stored`: "may be there": the marker and `synced` are kept (`sent_copy_given_up`), so that a
+//   copy that comes down later is the message's; told that the server may have kept a copy, which
+//   then shows in Sent Items, and that it won't be tried again.
+// - not `stored`: "not there": both fields cleared (`sent_copy_kept_here`); told that it won't be
+//   tried again and that the message stays here.
 // Taken without a UID on its last try (`places_finished`, moved on here meanwhile or not), the
 // wait goes too: "may be there", not told, for the server said it took it. A final refusal
 // (`unplaced`) is "not there", said by the run itself.
 //
 // Who reads them:
 // - `matched`, `OnServer::expect`: the copy that comes down in Sent Items is the message's by the
-//   marker of its wait or of `placed`, or its Message-ID; moved on here, the message follows it.
+//   marker of its wait or of `placed`, or its Message-ID; moved on here, the message follows it
+//   (a `Pending::Move` with the copy's UID).
 // - `graph_switch::switch` (`on_imap`: `uid != 0 || synced`): drops what the server has, to come
 //   down through Graph; keeps one at UID 0 whose copy waits or carries a sent marker (it may not
 //   be there), and "not there", which has no `synced`.
-// - `Mailbox::imap_side`, `remove_one`, `place_called_off` (`Mailbox::sent_copy_given_up`): "may
-//   be there" and moved within the account: a `Pending::Move` with UID 0 from the remote of Sent
-//   Items, where the copy is whatever folder the message lies in here, found by its Message-ID
-//   (`waited_for`); the move clears `placed` and `synced` (`lies_in`), and that change carries the
-//   copy from then on. Moved back into Sent Items: no move, and it stays given up on
-//   (`Mailbox::move_anyway`). Deleted for good or moved off the account (`move_each` looks for it): a
-//   `Pending::Delete` with UID 0 from the same (`Mailbox::sent_copy_gone_after`), as for a copy
-//   still waiting. Never for "not there", which leaves none.
+// - `Mailbox::move_anyway`, `imap_side`: "may be there" moved within the account (into any
+//   folder, Sent Items included) stays "may be there": no change waits, `placed` and `synced`
+//   are kept, and the copy, should it come down, is found by them as above.
+// - `remove_one`, `place_called_off` (`Mailbox::sent_copy_gone_after`; `move_each` looks for
+//   it): "may be there", or still waiting, and deleted for good or moved off the account: a
+//   `Pending::Delete` with UID 0 from the remote of Sent Items, found by its Message-ID
+//   (`waited_for`). A folder such a change waits on is read in full by every run
+//   (`sync_request`), which settles the change, or lets it go when no copy is there. Never for
+//   "not there", which leaves none.
 // - undo (`undo::keep_attached`): a message awaiting its copy is one with `placed` empty; none of
 //   these states is taken for one, so undo leaves their UID-0 changes as they are.
 
@@ -2592,36 +2591,18 @@ fn nowhere_for_sent_copies(mb: &mut Mailbox, account: Id, lang: mailcraft_i18n::
     give_up_sent_copies(mb, account, &waiting, lang, said);
 }
 
-/// The run's last piece of `account`: what it brought down is all there is to see this run. The
-/// owner is told of each copy of what was sent given up on that may be there and hasn't come down
-/// ([`give_up_sent_copies`]), once (#2657 review).
-fn sent_copies_not_seen(mb: &mut Mailbox, account: Id, lang: mailcraft_i18n::Lang, said: &mut Vec<String>) {
-    // (Not one waiting again, as an undo may have it.)
-    // (Nor one whose account no longer syncs over IMAP: no run of it would tell.)
-    let imap = |mb: &Mailbox, m: &Message| mb.account(m.account).is_some_and(|a| a.kind == AccountKind::Imap);
-    let still =
-        |mb: &Mailbox, id: Id, ours: bool| mb.message(id).is_some_and(|m| (m.account == account) == ours && imap(mb, m) && mb.sent_copy_given_up(m));
-    let unseen: Vec<Id> = mb.sent_copies_unsaid.iter().copied().filter(|id| still(mb, *id, true)).collect();
-    // (Other accounts tell of theirs; what no longer waits to be told is let go of.)
-    let others = std::mem::take(&mut mb.sent_copies_unsaid);
-    mb.sent_copies_unsaid = others.into_iter().filter(|id| still(mb, *id, false)).collect();
-    for id in unseen {
-        said_kept_here(mb, id, lang, said);
-    }
-}
-
-/// The copies of the sent messages `ids` are no longer to go up: one a try may have put there all
-/// the same is given up on still carrying its marker ([`sent_copy_given_up`]), and the owner is
-/// told at the end of a whole run if it hasn't come down by then (`Mailbox::sent_copies_unsaid`);
-/// any other is kept here only, and said at once ([`sent_copies_kept_here`], #2657 review).
+/// The copies of the sent messages `ids` are no longer to go up, and the owner is told at once,
+/// once for each: one a try may have put there all the same is given up on still carrying its
+/// marker ([`sent_copy_given_up`]), so that it is known should it come down; any other is kept
+/// here only ([`sent_copies_kept_here`], #2657 review).
 fn give_up_sent_copies(mb: &mut Mailbox, account: Id, ids: &[Id], lang: mailcraft_i18n::Lang, said: &mut Vec<String>) {
     let (maybe_there, not_there): (Vec<Id>, Vec<Id>) = ids.iter().partition(|id| sent_copy_maybe_there(mb, account, **id));
     for id in maybe_there {
-        if sent_copy_given_up(mb, account, id) && !mb.sent_copies_unsaid.contains(&id) {
-            // (Past the most, the oldest goes untold: its copy is still known when it comes down.)
-            let over = mb.sent_copies_unsaid.len().saturating_add(1).saturating_sub(mailcraft_model::MAX_SENT_COPIES_UNSAID);
-            mb.sent_copies_unsaid.drain(..over);
-            mb.sent_copies_unsaid.push(id);
+        if sent_copy_given_up(mb, account, id) {
+            let line = lang.t(
+                "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again.",
+            );
+            said.push(mailcraft_i18n::fmt(line, &[("subject", &subject_of(mb, id, lang))]));
         }
     }
     sent_copies_kept_here(mb, account, &not_there, lang, said);
@@ -2744,10 +2725,14 @@ fn sent_copies_kept_here(mb: &mut Mailbox, account: Id, ids: &[Id], lang: mailcr
 
 /// The owner is told that the copy of the sent message `id` isn't tried again.
 fn said_kept_here(mb: &Mailbox, id: Id, lang: mailcraft_i18n::Lang, said: &mut Vec<String>) {
-    let subject = mb.message(id).map(|m| m.subject.chars().filter(|c| !c.is_control()).take(60).collect::<String>()).unwrap_or_default();
-    let subject = if subject.trim().is_empty() { lang.t("(no subject)").to_string() } else { subject };
     let line = lang.t("Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here.");
-    said.push(mailcraft_i18n::fmt(line, &[("subject", &subject)]));
+    said.push(mailcraft_i18n::fmt(line, &[("subject", &subject_of(mb, id, lang))]));
+}
+
+/// The subject of `id` as a notice shows it: one line, 60 characters at most.
+fn subject_of(mb: &Mailbox, id: Id, lang: mailcraft_i18n::Lang) -> String {
+    let subject = mb.message(id).map(|m| m.subject.chars().filter(|c| !c.is_control()).take(60).collect::<String>()).unwrap_or_default();
+    if subject.trim().is_empty() { lang.t("(no subject)").to_string() } else { subject }
 }
 
 /// Flag changes the server took on: they are what the server has now, whatever was changed here

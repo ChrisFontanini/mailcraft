@@ -1248,7 +1248,6 @@ fn exchange<'a>(run: &mut Run<'a>, sent: &[Message], host: Host) -> Option<Imap<
         {
             log::debug!("a folder is passed over: its counts are the same");
             run.out.timings.skipped = run.out.timings.skipped.saturating_add(1);
-            run.out.sent_read |= kind == FolderKind::Sent;
             continue;
         }
         let folder = FolderSync {
@@ -1267,7 +1266,6 @@ fn exchange<'a>(run: &mut Run<'a>, sent: &[Message], host: Host) -> Option<Imap<
             // The connection is gone: the other mailboxes wait for the next run.
             return None;
         }
-        run.out.sent_read |= kind == FolderKind::Sent;
     }
     Some(imap)
 }

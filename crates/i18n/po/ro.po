@@ -4759,6 +4759,12 @@ msgstr "Nu s-a putut verifica e-mailul nou"
 msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
 msgstr "Nu s-a putut confirma că serverul are o copie a „{subject}”, și nu se va mai încerca: mesajul rămâne aici."
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again."
+msgstr "Nu s-a putut confirma că serverul a păstrat o copie a „{subject}” în Elemente trimise; dacă a păstrat-o, va apărea acolo. Nu se va mai încerca."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy

@@ -4746,6 +4746,12 @@ msgstr "Impossibile controllare la nuova posta"
 msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
 msgstr "Impossibile confermare che il server abbia una copia di «{subject}», e non si riproverà: il messaggio resta qui."
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again."
+msgstr "Impossibile confermare che il server abbia conservato una copia di «{subject}» in Posta inviata; in tal caso, comparirà lì. Non verrà ritentato."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy

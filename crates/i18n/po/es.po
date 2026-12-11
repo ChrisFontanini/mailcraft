@@ -4750,6 +4750,12 @@ msgstr "No se pudo comprobar si hay correo nuevo"
 msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
 msgstr "No se pudo confirmar que el servidor tenga una copia de «{subject}», y no se volverá a intentar: el mensaje se queda aquí."
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again."
+msgstr "No se pudo confirmar que el servidor guardara una copia de «{subject}» en Elementos enviados; si lo hizo, aparecerá allí. No se volverá a intentar."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy

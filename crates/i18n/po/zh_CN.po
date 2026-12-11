@@ -4747,6 +4747,12 @@ msgstr "无法检查新邮件"
 msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
 msgstr "无法确认服务器上有“{subject}”的副本，且不会再次尝试：邮件保留在这里。"
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again."
+msgstr "无法确认服务器是否在“已发送邮件”中保留了“{subject}”的副本；如果保留了，它会显示在那里。不会再次尝试。"
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy

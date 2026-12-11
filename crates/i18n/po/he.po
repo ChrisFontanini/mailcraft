@@ -4755,6 +4755,12 @@ msgstr "לא ניתן לבדוק אם התקבל דואר חדש"
 msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
 msgstr "לא ניתן היה לאשר שבשרת יש עותק של '{subject}', ולא ייעשה ניסיון נוסף: ההודעה נשארת כאן."
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again."
+msgstr "לא ניתן היה לאשר שהשרת שמר עותק של '{subject}' ב'פריטים שנשלחו'; אם כן, הוא יופיע שם. לא יתבצע ניסיון נוסף."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy

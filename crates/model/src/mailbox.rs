@@ -1619,12 +1619,6 @@ pub struct Mailbox {
     /// can't be worked out by comparing ([`Queued`]), oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::sync::lenient_list")]
     pub queued: Vec<Queued>,
-    /// Messages of IMAP accounts whose copy of what was sent was given up on after a try that may
-    /// have put it there all the same (#2657): the owner is told at the end of the account's next
-    /// whole run, unless the copy has come down by then. Kept in the file, so that a program
-    /// closed before then still tells.
-    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::sync::lenient_list")]
-    pub sent_copies_unsaid: Vec<Id>,
     /// The lists of categories of the Microsoft accounts, each made at the first read of its
     /// server's list ([`Mailbox::start_account_categories`], #633), by the id of the account. An
     /// account with none (IMAP, this computer, a Microsoft account not read yet) has
@@ -1764,9 +1758,6 @@ pub struct Mailbox {
     pub sent_copies_unwanted: Vec<(Id, String, crate::time::Timestamp)>,
 }
 
-/// Most messages whose copy of what was sent waits to be told of ([`Mailbox::sent_copies_unsaid`]).
-pub const MAX_SENT_COPIES_UNSAID: usize = 1000;
-
 /// Most sent messages whose server's copy is to be deleted when it is listed
 /// ([`Mailbox::sent_copies_unwanted`]): past it the oldest is let go of, and its copy comes down.
 pub const MAX_SENT_COPIES_UNWANTED: usize = 200;
@@ -1813,7 +1804,6 @@ impl Default for Mailbox {
             favorites_from_server: Vec::new(),
             search_favorites: Vec::new(),
             queued: Vec::new(),
-            sent_copies_unsaid: Vec::new(),
             account_categories: BTreeMap::new(),
             server_categories: BTreeMap::new(),
             synced_categories: BTreeMap::new(),
@@ -3179,17 +3169,16 @@ impl Mailbox {
             hold_if_put_in_outbox(self.message_mut(id)?, into_outbox);
             return Ok(());
         }
-        // Back in Sent Items, where the server may have it, a copy of what was sent given up on
-        // stays given up on, known when it comes down (#2657 review).
-        let back = self
-            .message(id)
-            .filter(|m| m.account == account && self.folder_of_kind(account, FolderKind::Sent) == Some(folder) && self.sent_copy_given_up(m))
-            .map(|m| (m.placed.clone(), m.synced));
+        // Moved within its account, a message whose copy of what was sent was given up on stays
+        // given up on: the copy, should it come down in Sent Items, is known by its marker, and
+        // the message follows it there; no change waits for a copy that may never come (#2657
+        // review).
+        let given_up = self.message(id).filter(|m| m.account == account && self.sent_copy_given_up(m)).map(|m| (m.placed.clone(), m.synced));
         let (uid, synced) = self.imap_side(id, folder, account, &remote, waits)?;
         let m = self.message_mut(id)?;
         // (The UID belonged to the old folder.)
         m.lies_in(folder, account, uid, synced);
-        if let Some((placed, synced)) = back {
+        if let Some((placed, synced)) = given_up {
             (m.placed, m.synced) = (placed, synced);
         }
         hold_if_put_in_outbox(m, into_outbox);
@@ -3212,12 +3201,9 @@ impl Mailbox {
         let (from_account, was_in, uid, synced) = (m.account, m.folder, m.uid, m.synced);
         // Of one that isn't whole here, the server's is all there is.
         let whole = !m.only_a_part_here();
-        // (Within its account only: off it, that copy is the one that waited, #2657 review.)
-        let given_up = account == from_account && self.sent_copy_given_up(m);
-        let awaiting = awaits_its_copy(m, synced) || given_up;
-        // (A copy of what was sent given up on is in the mailbox for sent mail, wherever the
-        // message went here since, #2657 review.)
-        let lay_in = if given_up { self.folder_of_kind(from_account, FolderKind::Sent).unwrap_or(was_in) } else { was_in };
+        // (Not one whose copy of what was sent was given up on: it keeps that copy's marker,
+        // which finds the copy wherever the message lies in the account, #2657 review.)
+        let awaiting = awaits_its_copy(m, synced);
         let waiting = self.waiting(id, waits);
         let owner = waiting.and_then(|at| self.pending.get(at)).map(Pending::account);
         // A move under way goes on wherever the message goes next, whole here or not: it was whole
@@ -3240,10 +3226,10 @@ impl Mailbox {
                 }
             }
             _ => {
-                let from = self.folder(lay_in).filter(|f| f.account == from_account && !f.remote.is_empty()).map(|f| f.remote.clone());
+                let from = self.folder(was_in).filter(|f| f.account == from_account && !f.remote.is_empty()).map(|f| f.remote.clone());
                 if let (Some(from), true, true) = (from.clone(), uid != 0, starts) {
                     self.pending.push(Pending::Move { account: from_account, message: id, from, uid, synced, to: folder });
-                } else if let Some(from) = from.filter(|_| uid == 0 && starts && awaiting && lay_in != folder) {
+                } else if let Some(from) = from.filter(|_| uid == 0 && starts && awaiting) {
                     // Its copy hasn't come down from the server yet (no UIDPLUS: the server didn't
                     // say where it put it): the move waits with UID 0 for that copy, as one
                     // after a renumbering does, and goes up once it is matched (`waited_for`).
@@ -6195,14 +6181,6 @@ impl Mailbox {
         self.sent_copies_unwanted.drain(..over);
         if self.sent_copies_unwanted.len() != unwanted {
             fixed.push("sent copies waiting to be deleted cut".to_string());
-        }
-        let unsaid = self.sent_copies_unsaid.len();
-        let mut seen = HashSet::new();
-        self.sent_copies_unsaid.retain(|id| seen.insert(*id));
-        let over = self.sent_copies_unsaid.len().saturating_sub(MAX_SENT_COPIES_UNSAID);
-        self.sent_copies_unsaid.drain(..over);
-        if self.sent_copies_unsaid.len() != unsaid {
-            fixed.push("sent copies waiting to be told of cut".to_string());
         }
         if self.migrate_junk_lists() {
             fixed.push("Safe and Blocked Senders moved to each account".to_string());

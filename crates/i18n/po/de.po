@@ -4543,6 +4543,12 @@ msgstr "Neue E-Mails konnten nicht abgerufen werden"
 msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
 msgstr "Es ließ sich nicht bestätigen, dass der Server eine Kopie von „{subject}“ hat, und es wird nicht erneut versucht: Die Nachricht bleibt hier."
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again."
+msgstr "Es ließ sich nicht bestätigen, dass der Server eine Kopie von „{subject}“ in „Gesendete Elemente“ behalten hat; falls ja, wird sie dort angezeigt. Es wird nicht erneut versucht."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
