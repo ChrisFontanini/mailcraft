@@ -26797,6 +26797,11 @@ msgstr ""
 
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
+msgid "{problem} It won't be tried again."
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
 msgid "{problem}. It won't be tried again."
 msgstr ""
 

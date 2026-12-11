@@ -1466,7 +1466,12 @@ enum Removal {
 /// `line`, of the copy of a sent message that isn't put there now, and that it won't be tried
 /// again (#2657 review).
 fn not_again(line: Text) -> Text {
-    said!("{problem}. It won't be tried again.", problem = Arg::said(line))
+    // (A reason that ends a sentence of its own, as a server's may, isn't given a second stop.)
+    if line.to_string().trim_end().ends_with(['.', '!', '?']) {
+        said!("{problem} It won't be tried again.", problem = Arg::said(line))
+    } else {
+        said!("{problem}. It won't be tried again.", problem = Arg::said(line))
+    }
 }
 
 /// Whether the server refused something only for now, by the response codes that say so

@@ -30648,6 +30648,12 @@ msgstr "{phase}: {detail}"
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
+msgid "{problem} It won't be tried again."
+msgstr "{problem} Es wird nicht erneut versucht."
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
 msgid "{problem}. It won't be tried again."
 msgstr "{problem}. Es wird nicht erneut versucht."
 

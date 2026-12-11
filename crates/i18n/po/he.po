@@ -32225,6 +32225,12 @@ msgstr "{phase} — פרטים: {detail}"
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
+msgid "{problem} It won't be tried again."
+msgstr "{problem} לא ייעשה ניסיון נוסף."
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
 msgid "{problem}. It won't be tried again."
 msgstr "{problem}. לא ייעשה ניסיון נוסף."
 

@@ -956,3 +956,15 @@ fn a_copy_kept_on_its_last_try_taken_in_piece_by_piece_says_nothing_false() {
         assert!(!rig.waits(id) && rig.message(id).uid != 0, "uidplus: {uidplus}");
     }
 }
+
+/// A refusal whose reason ends a sentence: one full stop, then that it won't be tried again.
+#[test]
+fn a_final_refusal_ending_a_sentence_reads_well() {
+    let mut rig = Rig::new();
+    rig.send("Full stop");
+    rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO Mailbox is full.\r\n".into())];
+    rig.sync();
+    let errors = rig.sync();
+    let lines: Vec<&String> = errors.iter().filter(|e| e.contains("Full stop")).collect();
+    assert!(lines.len() == 1 && lines[0].ends_with("Mailbox is full. It won't be tried again."), "{errors:?}");
+}
