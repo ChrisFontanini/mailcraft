@@ -981,6 +981,17 @@ impl Message {
         })
     }
 
+    /// How many bytes loading a kept body would bring in, if it still needs to be read.
+    pub fn kept_body_bytes(&self) -> Option<u64> {
+        let kept = self.kept.as_deref().filter(|_| self.body_is_kept())?;
+        let parts = [
+            kept.text.filter(|_| self.body.text.is_empty()),
+            kept.html.filter(|_| self.body.html.is_none()),
+            kept.hidden.filter(|_| self.hidden_text.is_empty()),
+        ];
+        Some(parts.into_iter().flatten().fold(0u64, |sum, part| sum.saturating_add(part.len)))
+    }
+
     /// Whether everything of the message is in memory: its body and every attachment.
     pub fn is_loaded(&self) -> bool {
         !self.body_is_kept() && self.attachments.iter().all(Attachment::is_loaded) && self.original.as_ref().is_none_or(Original::is_loaded)
