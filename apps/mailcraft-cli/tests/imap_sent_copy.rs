@@ -654,3 +654,35 @@ fn a_copy_taken_on_its_last_try_without_its_marker_is_still_known() {
     assert_eq!((rig.copies_there("Last try"), rig.here("Last try")), (1, 1));
     rig.settled(id, "Last try");
 }
+
+/// A server that drops the connection at every APPEND of the copy: each drop counts as a try, so
+/// the copy is given up after a few runs, and new mail still comes down meanwhile (#2657 review).
+#[test]
+fn a_copy_whose_append_always_drops_the_connection_neither_retries_for_ever_nor_blocks_new_mail() {
+    let mut rig = Rig::new();
+    let id = rig.send("Always dropped");
+    rig.imap.world().hang_up_on = Some("APPEND".into());
+    rig.sync();
+    let mail = b"From: kit@example.org\r\nTo: ada@example.org\r\nSubject: Still arriving\r\nMessage-ID: <arriving@example.org>\r\nDate: Mon, 7 Jul 2025 09:00:00 +0000\r\n\r\nHello.\r\n";
+    let inbox = fake::FakeMessage {
+        uid: 0,
+        flags: String::new(),
+        internal_date: " 7-Jul-2025 09:00:00 +0000".into(),
+        body: mail.to_vec(),
+        claimed_size: None,
+    };
+    {
+        let mut world = rig.imap.world();
+        let inbox_box = world.mailbox("INBOX");
+        let uid = inbox_box.messages.iter().map(|m| m.uid).max().unwrap_or(0) + 100;
+        inbox_box.messages.push(fake::FakeMessage { uid, ..inbox });
+    }
+    let mut said = Vec::new();
+    for _ in 0..8 {
+        said.extend(rig.sync());
+    }
+    assert_eq!(rig.here("Still arriving"), 1, "new mail comes down: {said:?}");
+    assert!(!rig.waits(id) && rig.in_sent_items(id));
+    assert!(appends(&rig) <= 4, "{}", appends(&rig));
+    assert_eq!(kept_here_said(&said, "Always dropped"), 1, "{said:?}");
+}

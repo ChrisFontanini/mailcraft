@@ -60,7 +60,7 @@ pub(crate) type Arrived = HashMap<String, Vec<(u32, u32)>>;
 ///
 /// A mailbox's changes are made together: a run that is called off stops between two mailboxes,
 /// never between a copy and the removal of its original.
-pub(crate) fn push(run: &mut Run, imap: &mut Imap<Stream<'_>>, mailboxes: &[Mailbox], made: AlreadyMade) -> Option<Arrived> {
+pub(crate) fn push<'r>(run: &mut Run<'r>, imap: &mut Imap<Stream<'r>>, mailboxes: &[Mailbox], made: AlreadyMade) -> Option<Arrived> {
     let request = run.request;
     let ops: Vec<&RemoteOp> = request.ops.iter().take(MAX_OPS).collect();
     let mut push = Push {
@@ -124,7 +124,17 @@ pub(crate) fn push(run: &mut Run, imap: &mut Imap<Stream<'_>>, mailboxes: &[Mail
         }
     }
     if !request.places.is_empty() && !run.cancelled() {
-        let alive = push.places(imap, &mut run.out);
+        let mut alive = push.places(imap, &mut run.out);
+        // The copy of a sent message that broke the connection doesn't keep the account's new
+        // mail away: the places after it wait for the next run, and this one goes on reading on a
+        // fresh connection (#2657 review).
+        if !alive && push.sent_copy_broke && !run.cancelled() && run.reconnects < crate::sync::MAX_RECONNECTS {
+            run.reconnects += 1;
+            match crate::sync::replace_session(run, imap) {
+                Ok(()) => alive = true,
+                Err(e) => run.out.problem(because(said!("Couldn't bring the server up to date"), &e)),
+            }
+        }
         if !alive {
             push.tell_given(&mut run.out);
         }
@@ -328,6 +338,8 @@ struct Push<'a> {
     /// The destination open to be looked in for copies put there before ([`Push::copies`]): its
     /// name as the server writes it, and the `UIDVALIDITY` it was opened with.
     searching: Option<(String, u32)>,
+    /// The connection went while the copy of a sent message was on its way (#2657 review).
+    sent_copy_broke: bool,
     /// Folders waiting for a mailbox the server didn't list, noted by [`Push::adopt`] once for
     /// each move into them whose message had gone, with that mailbox's name here: told at the end
     /// of the push if this run made it for another folder ([`Push::tell_given`]).
@@ -360,6 +372,7 @@ impl<'a> Push<'a> {
             standard: HashSet::new(),
             arrived: Arrived::new(),
             searching: None,
+            sent_copy_broke: false,
             not_listed: Vec::new(),
         }
     }
@@ -909,7 +922,13 @@ impl<'a> Push<'a> {
                     ));
                     if e.is_fatal() {
                         // The connection went while it was on its way: it may have got there all
-                        // the same, and the next run looks for it there.
+                        // the same, and the next run looks for it there. The copy of a sent
+                        // message counts that as a try: a server that always drops it gives it up
+                        // after a few runs (#2657 review).
+                        if sent_copy {
+                            result.deferred.push(message.id);
+                            self.sent_copy_broke = true;
+                        }
                         return false;
                     }
                     if passing {
