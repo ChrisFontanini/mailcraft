@@ -2714,10 +2714,14 @@ impl Mailbox {
             if pf.holds_only && f.remote.is_empty() {
                 return Err(invalid(HOLDS_ONLY));
             }
-            if self.subtree(id).contains(&p) {
+            let subtree = self.subtree(id);
+            if subtree.contains(&p) {
                 return Err(invalid("a folder can't move into itself"));
             }
-            if self.depth(p) + self.subtree(id).len() > MAX_DEPTH {
+            let root_depth = self.depth(id);
+            let deepest = subtree.iter().map(|&folder| self.depth(folder)).max().unwrap_or(root_depth);
+            let height = deepest.saturating_sub(root_depth) + 1;
+            if self.depth(p) + height > MAX_DEPTH {
                 return Err(invalid("folders are nested too deeply"));
             }
         }
