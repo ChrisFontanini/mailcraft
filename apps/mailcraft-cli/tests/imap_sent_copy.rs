@@ -563,3 +563,24 @@ fn a_message_moved_off_the_account_while_its_copy_answer_was_lost_does_not_come_
         assert_eq!(rig.message(id).folder, local);
     }
 }
+
+/// A server that drops the marker, keeps the copy and loses the answer: the next run finds the
+/// copy by the Message-ID it went with before it would put it there again, and it is there once
+/// (#2657 review).
+#[test]
+fn a_copy_whose_marker_the_server_drops_and_whose_answer_was_lost_is_there_once() {
+    for uidplus in [true, false] {
+        let mut rig = Rig::with(uidplus);
+        rig.imap.world().strip_on_append = vec!["X-MailCraft-Place".into()];
+        let id = rig.send("Unmarked, lost");
+        rig.imap.world().hang_up_after = Some("APPEND".into());
+        assert!(!rig.sync().is_empty());
+        assert_eq!(rig.copies_there("Unmarked, lost"), 1);
+        for _ in 0..3 {
+            assert_eq!(rig.sync(), Vec::<String>::new(), "uidplus: {uidplus}");
+        }
+        assert_eq!((rig.copies_there("Unmarked, lost"), appends(&rig)), (1, 1), "uidplus: {uidplus}");
+        assert_eq!(rig.here("Unmarked, lost"), 1, "uidplus: {uidplus}");
+        rig.settled(id, "Unmarked, lost");
+    }
+}

@@ -802,8 +802,12 @@ impl<'a> Push<'a> {
                 result.deferred.push(message.id);
                 continue;
             }
+            // The copy of a sent message is also known by the Message-ID it went with, should the
+            // server have dropped the marker: it is a copy of what was sent all the same, as the
+            // copy that comes down is known (#2657 review).
+            let same_id = key.as_ref().filter(|(field, _)| sent_copy && *field == "Message-ID").map(|(_, id)| id.as_str());
             if let (Some((uid_validity, uids)), Some(marker)) = (&before, marker) {
-                match self.carrying(imap, uids, marker) {
+                match self.carrying(imap, uids, marker, same_id) {
                     Ok(Some((uid, flags))) => {
                         // Put there before: it is the message's copy, with the flags it has there
                         // (what changed here since goes up next).
@@ -876,7 +880,7 @@ impl<'a> Push<'a> {
                         // It is there, and where is found by the next run when this look fails, for
                         // that run looks for it before it puts it there again.
                         match self.copies(imap, &destination, *to_folder, key.as_ref()) {
-                            Ok(Some((validity, now))) => match self.carrying(imap, &now, marker) {
+                            Ok(Some((validity, now))) => match self.carrying(imap, &now, marker, None) {
                                 Ok(Some((found, _))) => (uid_validity, uid) = (validity, found),
                                 Ok(None) => {}
                                 Err(e) => return stop(result, looked(), &e),
@@ -964,18 +968,34 @@ impl<'a> Push<'a> {
 
     /// Which of `uids`, messages of the open destination, is the copy that carries `marker`: the
     /// newest few are looked at. Another message, however like the copy it is, never is it. With
-    /// its UID come the flags the server has of it. `Err`: the connection went, and why.
-    fn carrying(&mut self, imap: &mut Imap<Stream<'_>>, uids: &[u32], marker: &str) -> Result<Option<(u32, RemoteFlags)>, NetError> {
+    /// its UID come the flags the server has of it. `Err`: the connection went, and why. Given
+    /// `same_id` (only for the copy of a sent message), the newest that has that Message-ID is
+    /// taken when none carries the marker (#2657 review).
+    fn carrying(
+        &mut self,
+        imap: &mut Imap<Stream<'_>>,
+        uids: &[u32],
+        marker: &str,
+        same_id: Option<&str>,
+    ) -> Result<Option<(u32, RemoteFlags)>, NetError> {
+        let mut by_id = None;
         for uid in uids.iter().rev().take(MAX_LOOKED_AT) {
             match imap.uid_fetch_header(*uid) {
-                Ok(Some(fetched)) if mailcraft_mime::carries_place(fetched.body.as_deref().unwrap_or_default(), marker) => {
-                    return Ok(Some((*uid, crate::sync::remote_flags(&fetched).at(*uid))));
+                Ok(Some(fetched)) => {
+                    let header = fetched.body.as_deref().unwrap_or_default();
+                    let found = || Some((*uid, crate::sync::remote_flags(&fetched).at(*uid)));
+                    if mailcraft_mime::carries_place(header, marker) {
+                        return Ok(found());
+                    }
+                    if by_id.is_none() && same_id.is_some_and(|id| mailcraft_mime::carries_field(header, "Message-ID", id)) {
+                        by_id = found();
+                    }
                 }
-                Ok(_) => {}
+                Ok(None) => {}
                 Err(e) => fatal(e)?,
             }
         }
-        Ok(None)
+        Ok(by_id)
     }
 
     /// See [`destination`](Self::destination). `Err` is what to tell the owner, and whether the
@@ -1215,7 +1235,7 @@ impl<'a> Push<'a> {
             let key = id.map_or((PLACE_HEADER, marker.to_string()), |id| ("Message-ID", id));
             let went = |e| (there.remote.clone(), e);
             if let Some((_, uids)) = self.copies(imap, there, folder, Some(&key)).map_err(went)?
-                && self.carrying(imap, &uids, marker).map_err(went)?.is_some()
+                && self.carrying(imap, &uids, marker, None).map_err(went)?.is_some()
             {
                 return Ok(true);
             }
