@@ -779,3 +779,92 @@ fn a_copy_taken_on_its_last_try_and_moved_on_before_it_came_down_is_there_once()
         assert!(m.folder == projects && m.uid != 0, "strip: {strip}: {:?}", (m.folder, m.uid));
     }
 }
+
+/// New mail titled `subject` arrives in the server's INBOX.
+fn arrive(rig: &Rig, subject: &str) {
+    let mail = format!(
+        "From: kit@example.org\r\nTo: ada@example.org\r\nSubject: {subject}\r\nMessage-ID: <{}@example.org>\r\nDate: Mon, 7 Jul 2025 09:00:00 +0000\r\n\r\nHello.\r\n",
+        subject.replace(' ', "-")
+    );
+    let mut world = rig.imap.world();
+    let inbox = world.mailbox("INBOX");
+    let uid = inbox.messages.iter().map(|m| m.uid).max().unwrap_or(0) + 100;
+    inbox.messages.push(fake::FakeMessage {
+        uid,
+        flags: String::new(),
+        internal_date: " 7-Jul-2025 09:00:00 +0000".into(),
+        body: mail.into_bytes(),
+        claimed_size: None,
+    });
+}
+
+/// Every place where the connection can go while a waiting copy is retried: the look for it, the
+/// read of a message found by that look, the APPEND before the server kept the copy and after.
+/// Each counts as a try, never keeps new mail away, and once the line is good again the copy is
+/// there once, and here once (#2657 review).
+#[test]
+fn a_connection_lost_anywhere_in_a_copy_retry_is_bounded_and_never_blocks_new_mail() {
+    // (What the run that sent it met, what breaks the connection on the next two runs, and
+    // whether that breaks it once only.)
+    let sites: [(&str, Option<&str>, &str, bool); 4] = [
+        ("search", None, "HEADER Message-ID", false),
+        ("header read", Some("APPEND"), "BODY.PEEK[HEADER]", false),
+        ("append, not kept", None, "APPEND", false),
+        ("append, kept", None, "APPEND", true),
+    ];
+    for (site, lost_first, breaks, once) in sites {
+        let mut rig = Rig::new();
+        let subject = format!("Retried {site}");
+        let id = rig.send(&subject);
+        match lost_first {
+            // The first copy got there; its answer was lost.
+            Some(at) => rig.imap.world().hang_up_after = Some(at.into()),
+            None => rig.imap.world().refuse = vec!["APPEND".into()],
+        }
+        rig.sync();
+        rig.imap.world().refuse.clear();
+        let before = appends(&rig);
+        let mut said = Vec::new();
+        for run in 0..2 {
+            if once {
+                rig.imap.world().hang_up_after = Some(breaks.into());
+            } else {
+                rig.imap.world().hang_up_on = Some(breaks.into());
+            }
+            let arriving = format!("Arriving {site} {run}");
+            arrive(&rig, &arriving);
+            said.extend(rig.sync());
+            assert_eq!(rig.here(&arriving), 1, "{site}: new mail comes down: {said:?}");
+        }
+        rig.imap.world().hang_up_on = None;
+        rig.imap.world().hang_up_after = None;
+        for _ in 0..3 {
+            said.extend(rig.sync());
+        }
+        assert!(appends(&rig) - before <= 3, "{site}: {}", appends(&rig) - before);
+        assert_eq!((rig.here(&subject), rig.copies_in("", &subject)), (1, 1), "{site}: {said:?}");
+        assert!(!rig.waits(id), "{site}");
+        assert_eq!(rig.titled(&subject), id, "{site}");
+    }
+}
+
+/// The same with the line broken for good at the look for the copy: given up after a few runs,
+/// said once, and new mail comes down at every run.
+#[test]
+fn a_copy_whose_search_always_drops_the_connection_is_given_up_and_never_blocks_new_mail() {
+    let mut rig = Rig::new();
+    let id = rig.send("Never found");
+    rig.imap.world().refuse = vec!["APPEND".into()];
+    rig.sync();
+    rig.imap.world().refuse.clear();
+    rig.imap.world().hang_up_on = Some("HEADER Message-ID".into());
+    let mut said = Vec::new();
+    for run in 0..6 {
+        let arriving = format!("Arriving {run}");
+        arrive(&rig, &arriving);
+        said.extend(rig.sync());
+        assert_eq!(rig.here(&arriving), 1, "run {run}: {said:?}");
+    }
+    assert!(!rig.waits(id) && rig.in_sent_items(id));
+    assert_eq!(kept_here_said(&said, "Never found"), 1, "{said:?}");
+}

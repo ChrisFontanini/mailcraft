@@ -779,11 +779,15 @@ impl<'a> Push<'a> {
         let request = self.request;
         for place in request.places.iter().take(MAX_PLACES) {
             let ImapPlace { message, to, to_folder, create, marker } = place;
+            // The copy of a sent message: wherever the work on it ends early, that counts as one
+            // of its few tries, and a broken connection is replaced so that new mail still comes
+            // down ([`Push::ended`], #2657 review).
+            let sent_copy = marked(marker) && marker.starts_with(mailcraft_model::sync::SENT_COPY_MARKER);
             let destination = match self.destination_of(imap, to, *to_folder, create, result) {
                 Ok(Some(destination)) => destination,
                 // Said already: it waits.
                 Ok(None) => continue,
-                Err(alive) => return alive,
+                Err(alive) => return self.ended(result, sent_copy.then_some(message.id), alive),
             };
             let given = RemoteFlags { draft: false, ..RemoteFlags::of(message, 0) };
             // A copy without a marker that can be written (the engine always gives one) can't be
@@ -802,14 +806,14 @@ impl<'a> Push<'a> {
                     folder = shown(&destination.remote)
                 )
             };
+            let mine = sent_copy.then_some(message.id);
             let before = match self.copies(imap, &destination, *to_folder, key.as_ref()) {
                 Ok(before) => before,
-                Err(e) => return stop(result, looked(), &e),
+                Err(e) => return self.stop_place(result, looked(), &e, mine),
             };
             // The copy of a sent message may be there already, put there by a run whose answer was
             // lost: when it can't be looked for, it isn't put there blind, and waits, a few runs
             // at most (#2657).
-            let sent_copy = marker.is_some_and(|m| m.starts_with(mailcraft_model::sync::SENT_COPY_MARKER));
             if sent_copy && before.is_none() {
                 result.problem(looked());
                 result.deferred.push(message.id);
@@ -837,7 +841,7 @@ impl<'a> Push<'a> {
                         continue;
                     }
                     Ok(None) => {}
-                    Err(e) => return stop(result, looked(), &e),
+                    Err(e) => return self.stop_place(result, looked(), &e, mine),
                 }
             }
             // A Digitally signed one's copy goes up only as the signed bytes it went as: never
@@ -896,10 +900,10 @@ impl<'a> Push<'a> {
                             Ok(Some((validity, now))) => match self.carrying(imap, &now, marker, None) {
                                 Ok(Some((found, _))) => (uid_validity, uid) = (validity, found),
                                 Ok(None) => {}
-                                Err(e) => return stop(result, looked(), &e),
+                                Err(e) => return self.stop_place(result, looked(), &e, mine),
                             },
                             Ok(None) => {}
-                            Err(e) => return stop(result, looked(), &e),
+                            Err(e) => return self.stop_place(result, looked(), &e, mine),
                         }
                     }
                     if uid != 0 {
@@ -922,14 +926,8 @@ impl<'a> Push<'a> {
                     ));
                     if e.is_fatal() {
                         // The connection went while it was on its way: it may have got there all
-                        // the same, and the next run looks for it there. The copy of a sent
-                        // message counts that as a try: a server that always drops it gives it up
-                        // after a few runs (#2657 review).
-                        if sent_copy {
-                            result.deferred.push(message.id);
-                            self.sent_copy_broke = true;
-                        }
-                        return false;
+                        // the same, and the next run looks for it there.
+                        return self.ended(result, mine, false);
                     }
                     if passing {
                         result.deferred.push(message.id);
@@ -940,6 +938,25 @@ impl<'a> Push<'a> {
             }
         }
         true
+    }
+
+    /// [`stop`], for the place of `sent_copy` when it is the copy of a sent message ([`Push::ended`]).
+    fn stop_place(&mut self, result: &mut SyncResult, what: Text, error: &NetError, sent_copy: Option<Id>) -> bool {
+        let alive = stop(result, what, error);
+        self.ended(result, sent_copy, alive)
+    }
+
+    /// The work on the places ends here, with the connection still good or not (`alive`, which is
+    /// returned). For `sent_copy`, the copy of a sent message being put there, that is one of its
+    /// few tries, so that a server that always fails it there gives it up after a few runs; and a
+    /// broken connection is replaced after the places ([`push`]), so that new mail still comes
+    /// down (#2657 review).
+    fn ended(&mut self, result: &mut SyncResult, sent_copy: Option<Id>, alive: bool) -> bool {
+        if let Some(id) = sent_copy {
+            result.deferred.push(id);
+            self.sent_copy_broke |= !alive;
+        }
+        alive
     }
 
     /// The messages in the destination's mailbox whose header field `key.0` has `key.1` in it (a
