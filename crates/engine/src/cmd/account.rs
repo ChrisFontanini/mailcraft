@@ -1912,7 +1912,7 @@ fn place_ops(s: &Session, account: Id, limit: usize) -> (Vec<ImapPlace>, usize) 
         // Encrypted bytes aren't here would go up as the note shown in their place: it never
         // does (#2657).
         let folder = if sent_copy(marker) {
-            let sent = mb.folder_of_kind(account, FolderKind::Sent).and_then(|f| mb.folder(f)).filter(|f| !f.remote.is_empty());
+            let sent = mb.folder_of_kind(account, FolderKind::Sent).and_then(|f| mb.folder(f)).filter(|f| follows_a_mailbox(f));
             match sent {
                 Some(sent) if !m.sealed_draft => sent,
                 _ => continue,
@@ -2273,7 +2273,7 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
         mark_unlisted(mb, account, result);
     }
     if result.listed_all {
-        nowhere_for_sent_copies(mb, account);
+        nowhere_for_sent_copies(mb, account, lang, &mut result.errors);
     }
     for delta in std::mem::take(&mut result.folders) {
         take_in(mb, account, &mut on_server, delta, (gmail_moves, &moved_now), &mut counts, &clock);
@@ -2523,14 +2523,18 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
 
 /// The copies of sent messages waiting to go up when Sent Items follows none of the mailboxes the
 /// server has, now that all of them are known: there is nowhere for them, and the messages stay
-/// where they are, on this computer only (#2657).
-fn nowhere_for_sent_copies(mb: &mut Mailbox, account: Id) {
-    if mb.folder_of_kind(account, FolderKind::Sent).and_then(|f| mb.folder(f)).is_some_and(|f| !f.remote.is_empty()) {
+/// where they are, on this computer only, and the owner is told once for each (#2657).
+fn nowhere_for_sent_copies(mb: &mut Mailbox, account: Id, lang: mailcraft_i18n::Lang, said: &mut Vec<String>) {
+    if mb.folder_of_kind(account, FolderKind::Sent).and_then(|f| mb.folder(f)).is_some_and(follows_a_mailbox) {
         return;
     }
-    for id in waiting_sent_copies(mb, account) {
-        sent_copy_kept_here(mb, account, id);
-    }
+    let waiting = waiting_sent_copies(mb, account);
+    sent_copies_kept_here(mb, account, &waiting, lang, said);
+}
+
+/// Whether `f` follows a mailbox the server has: one its last complete listing named (#2657 review).
+fn follows_a_mailbox(f: &Folder) -> bool {
+    !f.remote.is_empty() && !f.unlisted
 }
 
 /// The messages of `account` whose copy of what was sent waits to go up (#2657).
