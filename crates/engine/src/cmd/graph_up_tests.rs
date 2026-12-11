@@ -676,3 +676,49 @@ fn a_refused_delete_keeps_the_last_said_read_state_when_the_returning_copy_says_
     assert_eq!(back.server.as_ref().unwrap().read, Some(true), "the read state the server last said is kept");
     assert_eq!(changes(&s, account).len(), 1, "and the mark still waits to go up");
 }
+
+/// A move the server refuses for a message whose folder there isn't one of the account's here (a
+/// folder of the online archive's, one not listed yet) can't be put back: it stays where the owner
+/// put it, is said once, and isn't asked again at every run (#1928). Moved again here, it goes up
+/// again; nothing is lost and nothing doubled.
+#[test]
+fn a_refused_move_that_cant_be_put_back_is_asked_once() {
+    let (mut s, account, m, _) = setup();
+    s.mailbox.message_mut(m).unwrap().server.as_mut().unwrap().folder = "F-unknown".into();
+    let archive = s.mailbox.folder_of_kind(account, FolderKind::Archive).unwrap();
+    s.run("mail.move", &json!({"ids": [m], "folder": archive})).unwrap();
+    let refuse = |s: &mut Session| {
+        let all = graph_mail_request(s, account).unwrap().messages;
+        let n = all.len();
+        let done =
+            all.into_iter().map(|change| MessageChangeDone { change, outcome: MessageOutcome::Refused { status: 400 }, there: None }).collect();
+        (n, apply_graph_mail(s, result(account, done)).unwrap())
+    };
+    let (asked, answer) = refuse(&mut s);
+    assert_eq!(asked, 1);
+    assert_eq!(answer["errors"], json!(["Couldn't move 'Invoice 42' to Archive: the server says it can't make that change."]));
+    let here = s.mailbox.message(m).unwrap();
+    assert_eq!(
+        (here.folder, here.server.as_ref().unwrap().folder.as_str()),
+        (archive, "F-unknown"),
+        "where the owner put it; the server's word kept"
+    );
+    assert_eq!(changes(&s, account), [], "not asked again");
+    assert!(!has_unsent(&s.mailbox, account, here));
+    let (asked, answer) = refuse(&mut s);
+    assert_eq!((asked, &answer["errors"]), (0, &json!([])), "the next run asks nothing and says nothing");
+    assert_eq!(s.mailbox.messages.values().filter(|x| x.server.as_ref().is_some_and(|sv| sv.id == "M-1")).count(), 1);
+    // Moved on here, it goes up again, and a move that is made clears the refusal.
+    let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+    s.run("mail.move", &json!({"ids": [m], "folder": inbox})).unwrap();
+    let all = changes(&s, account);
+    let [MessageChange::Move { to, .. }] = all.as_slice() else { panic!("{all:?}") };
+    assert_eq!(to, "F-in");
+    let outcome = MessageOutcome::Done { categories: None, flag: None, folder: String::new(), id: String::new() };
+    let change = all.into_iter().next().unwrap();
+    apply_graph_mail(&mut s, result(account, vec![MessageChangeDone { change, outcome, there: None }])).unwrap();
+    let server = s.mailbox.message(m).unwrap().server.clone().unwrap();
+    assert_eq!((server.folder.as_str(), server.refused_move), ("F-in", None));
+    s.run("mail.move", &json!({"ids": [m], "folder": archive})).unwrap();
+    assert_eq!(changes(&s, account).len(), 1, "a later move to the folder once refused is asked again");
+}
