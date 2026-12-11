@@ -3546,6 +3546,27 @@ impl Session {
         self.evict(id);
     }
 
+    /// Messages `ids` were just taken in whole from their server (a download, #2616): what each
+    /// now holds in memory that a save keeps outside the mailbox file counts against
+    /// [`Session::loaded_budget`] as content brought in from disk does, in place of what was
+    /// counted for it before. Once a save has written them, what is past the budget goes back to
+    /// naming it on disk at the next one taken in or brought in, so that a long download holds
+    /// about the budget and the batch just taken, not everything it brought.
+    pub(crate) fn took_whole(&mut self, ids: &[Id]) {
+        #[cfg(not(target_arch = "wasm32"))]
+        for id in ids {
+            if let Some(at) = self.resident.iter().position(|(r, _)| r == id)
+                && let Some((_, was)) = self.resident.remove(at)
+            {
+                self.resident_bytes = self.resident_bytes.saturating_sub(was);
+            }
+            let now = self.mailbox.messages.get(id).filter(|m| may_go(m)).map_or(0, |m| in_memory(m));
+            self.used(*id, now);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = ids;
+    }
+
     /// Let go of content brought into messages, the longest unused first, until what is kept is
     /// within [`Session::loaded_budget`]. Only what the mailbox file names as it is, and so is
     /// on disk, goes (`store::evictable`); a message shown or picked (or `keep`) stays, and so

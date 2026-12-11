@@ -343,6 +343,8 @@ fn take_fetch(s: &mut Session, result: GraphFetchResult) -> CmdResult {
     let window = mailcraft_model::OfflineWindow::of(&s.mailbox, s.now());
     let outside: Vec<Id> = taken.iter().copied().filter(|id| s.mailbox.message(*id).is_some_and(|m| !window.within(m))).collect();
     s.kept_for_now.extend(outside);
+    // Counted against the memory budget: a long download doesn't hold all it brought (#2616).
+    s.took_whole(&taken);
     let taken = taken.len();
     // Gone before it could be fetched: a message being moved out of the account stays as it is.
     let incomplete = graph_up::missing(&mut s.mailbox, account, &result.missing);
