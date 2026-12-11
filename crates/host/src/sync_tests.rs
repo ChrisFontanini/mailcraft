@@ -167,7 +167,7 @@ fn a_refused_sign_in_asks_the_owner_again_and_an_account_of_another_kind_is_the_
     let h = host();
     let c = ctx(&store, 10_000.0);
     assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Started { .. }));
-    assert_eq!(until_over(&mut sr, &mut s, &c), Taken::SignInAgain { account: id, consent: false });
+    assert_eq!(until_over(&mut sr, &mut s, &c), Taken::SignInAgain { account: id, consent: false, errors: Vec::new() });
 
     let (mut imap, _) = session(AccountKind::Imap);
     let mut sr = SendReceive::new();
@@ -546,10 +546,14 @@ fn mail_waiting_for_permission_to_go_over_smtp_asks_the_owner() {
         account: req.account.id,
         smtp_consent_needed: true,
         mail: Some(GraphMailResult { account: req.account.id, ..Default::default() }),
+        errors: vec!["Couldn't bring a folder down".into()],
         ..Default::default()
     });
     let h = host();
     let c = ctx(&store, 10_000.0);
     assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Started { .. }));
-    assert_eq!(until_over(&mut sr, &mut s, &c), Taken::SignInAgain { account: id, consent: true });
+    assert_eq!(
+        until_over(&mut sr, &mut s, &c),
+        Taken::SignInAgain { account: id, consent: true, errors: vec!["Couldn't bring a folder down".into()] }
+    );
 }
