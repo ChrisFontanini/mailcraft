@@ -2263,11 +2263,14 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     let lang = s.interface_language;
     gmail_refused(mb, account, (&result.gmail_refused, result.gmail_unsent), lang, &mut result.errors);
     places_finished(mb, account, &mut on_server, &result.placed, &result.unplaced);
-    let mut kept_here = Vec::new();
-    // A copy of a sent message waits a few runs at most (#2657).
-    kept_here.extend(result.deferred.iter().take(MAX_PLACES).copied().filter(|id| sent_copy_tried(mb, account, *id)));
-    kept_here.extend(sent_copies_that_cannot_go(mb, account));
-    sent_copies_kept_here(mb, account, &kept_here, lang, &mut result.errors);
+    // A copy of a sent message waits a few runs at most (#2657). One given up on may be there all
+    // the same (the line went after the server kept it): it keeps its marker, and is known when
+    // it comes down, in this run or a later one; the owner is told only of one that hasn't come
+    // down by the end of this run (#2657 review).
+    let tried: Vec<Id> = result.deferred.iter().take(MAX_PLACES).copied().filter(|id| sent_copy_tried(mb, account, *id)).collect();
+    let given_up: Vec<Id> = tried.into_iter().filter(|id| sent_copy_given_up(mb, account, *id)).collect();
+    let cannot_go = sent_copies_that_cannot_go(mb, account);
+    sent_copies_kept_here(mb, account, &cannot_go, lang, &mut result.errors);
     on_server.expect(mb, account);
     adopt_listed(mb, account, &mut on_server, &result.listed);
     if !result.listed.is_empty() {
@@ -2278,6 +2281,10 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     }
     for delta in std::mem::take(&mut result.folders) {
         take_in(mb, account, &mut on_server, delta, (gmail_moves, &moved_now), &mut counts, &clock);
+    }
+    let unseen = given_up.into_iter().filter(|id| mb.message(*id).is_some_and(|m| m.uid == 0 && sent_copy(&m.placed)));
+    for id in unseen.collect::<Vec<_>>() {
+        said_kept_here(mb, id, lang, &mut result.errors);
     }
     // No mailbox for a copy to come down from.
     for moved in result.moved.iter().filter(|m| m.gone) {
@@ -2574,6 +2581,28 @@ fn sent_copy_kept_here(mb: &mut Mailbox, account: Id, id: Id) -> bool {
     true
 }
 
+/// The copy of the sent message `id` is no longer to go up after its last try, which may have put
+/// it there all the same: it no longer waits, and the message keeps the copy's marker, as one the
+/// server took without saying where does, so that the copy is known when it comes down
+/// ([`matched`], [`Mailbox::sent_copy_given_up`]). Returns whether it waited (#2657 review).
+fn sent_copy_given_up(mb: &mut Mailbox, account: Id, id: Id) -> bool {
+    let marker = mb.queued.iter().find_map(|q| match q {
+        Queued::PlaceMessage { account: a, message, marker, .. } if *a == account && *message == id && sent_copy(marker) => Some(marker.clone()),
+        _ => None,
+    });
+    let Some(marker) = marker else { return false };
+    mb.queued
+        .retain(|q| !matches!(q, Queued::PlaceMessage { account: a, message, marker, .. } if *a == account && *message == id && sent_copy(marker)));
+    if let Ok(m) = mb.message_mut(id)
+        && m.account == account
+        && m.uid == 0
+    {
+        m.placed = marker;
+        m.synced.get_or_insert(RemoteFlags { read: true, ..Default::default() });
+    }
+    true
+}
+
 /// The copy of the sent message `id` went with a run and waits still: counted. Returns whether
 /// it has waited through [`MAX_TRIES`] runs now, and is not to wait or go up again (#2657).
 fn sent_copy_tried(mb: &mut Mailbox, account: Id, id: Id) -> bool {
@@ -2602,14 +2631,18 @@ fn sent_copies_that_cannot_go(mb: &Mailbox, account: Id) -> Vec<Id> {
 /// the owner is told, once for each.
 fn sent_copies_kept_here(mb: &mut Mailbox, account: Id, ids: &[Id], lang: mailcraft_i18n::Lang, said: &mut Vec<String>) {
     for id in ids {
-        let subject = mb.message(*id).map(|m| m.subject.chars().filter(|c| !c.is_control()).take(60).collect::<String>()).unwrap_or_default();
-        if !sent_copy_kept_here(mb, account, *id) {
-            continue;
+        if sent_copy_kept_here(mb, account, *id) {
+            said_kept_here(mb, *id, lang, said);
         }
-        let subject = if subject.trim().is_empty() { lang.t("(no subject)").to_string() } else { subject };
-        let line = lang.t("Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here.");
-        said.push(mailcraft_i18n::fmt(line, &[("subject", &subject)]));
     }
+}
+
+/// The owner is told that the copy of the sent message `id` isn't tried again.
+fn said_kept_here(mb: &Mailbox, id: Id, lang: mailcraft_i18n::Lang, said: &mut Vec<String>) {
+    let subject = mb.message(id).map(|m| m.subject.chars().filter(|c| !c.is_control()).take(60).collect::<String>()).unwrap_or_default();
+    let subject = if subject.trim().is_empty() { lang.t("(no subject)").to_string() } else { subject };
+    let line = lang.t("Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here.");
+    said.push(mailcraft_i18n::fmt(line, &[("subject", &subject)]));
 }
 
 /// Flag changes the server took on: they are what the server has now, whatever was changed here

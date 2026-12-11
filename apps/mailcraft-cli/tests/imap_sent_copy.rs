@@ -415,7 +415,8 @@ fn a_copy_that_cannot_be_looked_for_waits_a_few_runs_and_is_then_kept_here() {
     assert_eq!(appends(&rig), before, "never put there blind");
     assert_eq!(kept_here_said(&said, "Unsearchable"), 1, "{said:?}");
     assert!(rig.in_sent_items(id) && !rig.waits(id));
-    assert!(rig.message(id).synced.is_none() && rig.message(id).placed.is_empty());
+    // (It keeps the copy's marker, should a copy kept after all come down later.)
+    assert!(rig.message(id).placed.starts_with(mailcraft_model::sync::SENT_COPY_MARKER));
     // Nothing more is said or tried.
     rig.imap.world().refuse.clear();
     assert_eq!(rig.sync(), Vec::<String>::new());
@@ -867,4 +868,29 @@ fn a_copy_whose_search_always_drops_the_connection_is_given_up_and_never_blocks_
     }
     assert!(!rig.waits(id) && rig.in_sent_items(id));
     assert_eq!(kept_here_said(&said, "Never found"), 1, "{said:?}");
+}
+
+/// A copy that waited through two refusals for now, kept by the server on its last try, which
+/// then drops the connection: given up, it is still the message's when it comes down, here once
+/// (#2657 review).
+#[test]
+fn a_copy_kept_by_the_server_on_its_last_try_before_the_line_went_is_here_once() {
+    for uidplus in [true, false] {
+        let mut rig = Rig::with(uidplus);
+        let id = rig.send("Last, dropped");
+        rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+        for _ in 0..3 {
+            rig.sync();
+        }
+        assert!(rig.waits(id), "uidplus: {uidplus}");
+        rig.imap.world().answers.clear();
+        rig.imap.world().hang_up_after = Some("APPEND".into());
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            said.extend(rig.sync());
+        }
+        assert_eq!((rig.here("Last, dropped"), rig.copies_in("", "Last, dropped")), (1, 1), "uidplus: {uidplus}: {said:?}");
+        assert!(!rig.waits(id) && rig.message(id).uid != 0, "uidplus: {uidplus}");
+        assert_eq!(kept_here_said(&said, "Last, dropped"), 0, "uidplus: {uidplus}: {said:?}");
+    }
 }
