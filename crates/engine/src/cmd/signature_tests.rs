@@ -207,6 +207,59 @@ fn repeated_signature_sources_are_remapped_together_on_a_collision() {
     assert!(!html.contains("src=\"cid:logo@draft.example\""));
 }
 
+#[test]
+fn many_signature_cid_spellings_are_remapped_in_one_save_and_send() {
+    let part = signature_part("picture@draft.example", b"one");
+    let other = signature_part("picture@draft.example", b"two");
+    let count = 10_000;
+    let mut html = String::from("<p>Signature</p>");
+    let mut spellings = std::collections::HashSet::new();
+    for n in 0..count {
+        let mut src = String::from("cid:");
+        for (i, c) in "picture".bytes().enumerate() {
+            let c = if n & (1 << (i * 2)) == 0 { c } else { c.to_ascii_uppercase() };
+            if n & (2 << (i * 2)) == 0 {
+                src.push(char::from(c));
+            } else {
+                src.push_str(&format!("%{c:02X}"));
+            }
+        }
+        src.push_str("@draft.example");
+        html.push_str(&format!("<img alt=\"Synthetic logo\" src=\"{src}\" width=\"16\">"));
+        spellings.insert(src);
+    }
+    assert_eq!(spellings.len(), count);
+    let (mut s, draft) = marked_signature_draft("<p>Message</p>", &html, vec![part.clone(), other.clone()]);
+    run(&mut s, "mail.editDraft", json!({"id": draft}));
+    assert_eq!(s.compose.as_ref().unwrap().signature.as_ref().unwrap().parts.len(), 1);
+    for send in [false, true] {
+        let result = run(&mut s, if send { "compose.send" } else { "compose.saveDraft" }, json!({}));
+        let id = if send { result["id"].as_u64().unwrap() } else { draft };
+        let m = s.mailbox.message(id).unwrap();
+        assert_eq!(m.attachments.len(), 2);
+        assert!(m.attachments.contains(&other));
+        let remapped = m.attachments.iter().find(|p| p.data == part.data).unwrap();
+        assert_ne!(remapped.content_id, part.content_id);
+        let html = m.body.html.as_ref().unwrap();
+        assert_eq!(html.matches(&format!("src=\"cid:{}\"", remapped.content_id)).count(), count);
+        assert_eq!(html.matches("alt=\"Synthetic logo\"").count(), count);
+        assert_eq!(html.matches("width=\"16\"").count(), count);
+    }
+}
+
+#[test]
+fn signature_source_rewrite_preserves_other_attributes_and_text() {
+    let source = "cid:logo&amp;mark@draft.example";
+    let html = format!(
+        "<p>src=\"{source}\" &lt;img src=\"{source}\"&gt;</p>\
+         <a href=\"{source}\">Link</a><img alt=\"src=&quot;{source}&quot;\" src=\"{source}\" width=\"16\">\
+         <img src=\"cid:other@draft.example\" alt=\"Other\">"
+    );
+    let replacements = std::collections::HashMap::from([(source.to_string(), "cid:new@draft.example".to_string())]);
+    let result = super::compose::remap_signature_sources(&html, &replacements);
+    assert_eq!(result, html.replace(&format!(" src=\"{source}\" width"), " src=\"cid:new@draft.example\" width"));
+}
+
 fn signature_part(cid: &str, suffix: &[u8]) -> mailcraft_model::Attachment {
     let mut bytes = b"\x89PNG\r\n\x1a\nIHDR....".to_vec();
     bytes.extend_from_slice(suffix);

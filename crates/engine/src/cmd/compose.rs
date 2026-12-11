@@ -2179,20 +2179,23 @@ fn body_and_attachments(c: &Compose, message_id: &str) -> (Body, Vec<Attachment>
             }
         }
         let mut used: HashSet<String> = attachments.iter().chain(&pictures).map(|p| p.content_id.to_ascii_lowercase()).collect();
+        let mut replacements = HashMap::new();
         let first = pictures.len().saturating_add(1);
         for (index, part) in carried.iter().enumerate() {
             let mut part = part.clone();
             if !used.insert(part.content_id.to_ascii_lowercase()) {
                 let id = unique(first.saturating_add(index));
-                // Each distinct source is replaced once, however often it is shown.
+                // Collect every spelling, but never scan the whole HTML per spelling.
                 for src in sources.remove(&index).unwrap_or_default() {
-                    html =
-                        html.replace(&format!("src=\"{}\"", mailcraft_html::escape(&src)), &format!("src=\"cid:{}\"", mailcraft_html::escape(&id)));
+                    replacements.insert(mailcraft_html::escape(&src), format!("cid:{}", mailcraft_html::escape(&id)));
                 }
                 part.content_id = id;
                 used.insert(part.content_id.to_ascii_lowercase());
             }
             pictures.push(part);
+        }
+        if !replacements.is_empty() {
+            html = remap_signature_sources(&html, &replacements);
         }
         if !pictures.is_empty() {
             html = format!("{SIGNATURE_START}{html}{SIGNATURE_END}");
@@ -2204,6 +2207,38 @@ fn body_and_attachments(c: &Compose, message_id: &str) -> (Body, Vec<Attachment>
         attachments.extend(pictures);
     }
     (body, attachments)
+}
+
+/// Rewrite image sources in a single pass over HTML produced by html_signature_parts.
+/// Its tags and attribute names are lowercase, values double-quoted and escaped, and
+/// comments and raw-text elements removed. Never use this on uncleaned HTML.
+pub(super) fn remap_signature_sources(html: &str, replacements: &HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(html.len());
+    for segment in html.split_inclusive('>') {
+        let replacement = segment.rsplit_once("<img ").and_then(|(before, attrs)| {
+            let (attrs, value) = attrs.split_once("src=\"")?;
+            // A src-like suffix of another attribute is not the image's src.
+            if !attrs.is_empty() && !attrs.ends_with(' ') {
+                return None;
+            }
+            let (src, after) = value.split_once('"')?;
+            let target = replacements.get(src)?;
+            Some((before, attrs, target, after))
+        });
+        match replacement {
+            Some((before, attrs, target, after)) => {
+                out.push_str(before);
+                out.push_str("<img ");
+                out.push_str(attrs);
+                out.push_str("src=\"");
+                out.push_str(target);
+                out.push('"');
+                out.push_str(after);
+            }
+            None => out.push_str(segment),
+        }
+    }
+    out
 }
 
 /// What is sent of the owner's text: HTML with a plain-text part, or plain text only.
