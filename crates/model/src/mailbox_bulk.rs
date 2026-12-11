@@ -148,7 +148,14 @@ impl Mailbox {
     pub(super) fn remove_one(&mut self, id: Id, r: &mut Removal) -> Result<Arc<Message>, ModelError> {
         let (was_in, account, uid, message_id, seen, awaiting) = {
             let m = self.message(id).ok_or(not_found("message", id))?;
-            (m.folder, m.account, m.uid, m.message_id.clone(), (!m.message_id.is_empty()).then(|| MailIdentity::of(m)), awaits_its_copy(m, m.synced))
+            (
+                m.folder,
+                m.account,
+                m.uid,
+                m.message_id.clone(),
+                (!m.message_id.is_empty()).then(|| MailIdentity::of(m)),
+                awaits_its_copy(m, m.synced) || self.sent_copy_given_up(m),
+            )
         };
         self.queue_graph_delete_in(id, true, r);
         // A message kept here as sent whose server's copy is still to be listed (#2211): that copy

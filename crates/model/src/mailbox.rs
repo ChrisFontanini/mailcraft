@@ -3188,7 +3188,8 @@ impl Mailbox {
         let (from_account, was_in, uid, synced) = (m.account, m.folder, m.uid, m.synced);
         // Of one that isn't whole here, the server's is all there is.
         let whole = !m.only_a_part_here();
-        let awaiting = awaits_its_copy(m, synced);
+        // (Within its account only: off it, that copy is the one that waited, #2657 review.)
+        let awaiting = awaits_its_copy(m, synced) || (account == from_account && self.sent_copy_given_up(m));
         let waiting = self.waiting(id, waits);
         let owner = waiting.and_then(|at| self.pending.get(at)).map(Pending::account);
         // A move under way goes on wherever the message goes next, whole here or not: it was whole
@@ -3457,6 +3458,17 @@ impl Mailbox {
         let called_off = kept.len() != before;
         self.pending = kept;
         called_off
+    }
+
+    /// Whether `m`'s copy of what was sent went up on its last try without the server saying where,
+    /// and is no longer waited for to go up: it carries the copy's marker still, and is known by
+    /// its Message-ID when the copy comes down, as one waiting for its copy is (#2657 review).
+    pub(crate) fn sent_copy_given_up(&self, m: &Message) -> bool {
+        m.uid == 0
+            && m.synced.is_some()
+            && !m.message_id.is_empty()
+            && m.placed.starts_with(crate::sync::SENT_COPY_MARKER)
+            && !self.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, .. } if *message == m.id))
     }
 
     /// A marker for a copy made in another mailbox: a value used once in this mailbox's life, and

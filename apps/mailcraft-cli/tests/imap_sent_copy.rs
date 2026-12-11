@@ -748,3 +748,34 @@ fn a_message_whose_move_off_the_account_is_undone_while_its_copy_waits_is_there_
         assert!(rig.in_sent_items(id) && m.uid != 0 && !rig.waits(id), "{case}");
     }
 }
+
+/// A copy taken on its last try without a UID (no UIDPLUS), whose run ended before it came down,
+/// and the message moved on here: the copy that comes down later is still the message's (#2657
+/// review).
+#[test]
+fn a_copy_taken_on_its_last_try_and_moved_on_before_it_came_down_is_there_once() {
+    for strip in [false, true] {
+        let mut rig = Rig::with(false);
+        if strip {
+            rig.imap.world().strip_on_append = vec!["X-MailCraft-Place".into()];
+        }
+        let id = rig.send("Late copy");
+        rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+        for _ in 0..3 {
+            rig.sync();
+        }
+        assert!(rig.waits(id));
+        rig.imap.world().answers.clear();
+        rig.sync_cut_after(|piece| !piece.placed.is_empty());
+        assert!(!rig.waits(id));
+        let projects = rig.folder_named("Projects");
+        rig.s.run("mail.move", &json!({"id": id, "folder": projects})).unwrap();
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            said.extend(rig.sync());
+        }
+        assert_eq!((rig.here("Late copy"), rig.copies_in("", "Late copy")), (1, 1), "strip: {strip}: {said:?}");
+        let m = rig.message(id);
+        assert!(m.folder == projects && m.uid != 0, "strip: {strip}: {:?}", (m.folder, m.uid));
+    }
+}
