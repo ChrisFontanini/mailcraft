@@ -4950,6 +4950,12 @@ msgstr "E-posta gönderilemedi"
 msgid "Couldn't send mail: the account has no outgoing server"
 msgstr "E-posta gönderilemedi: hesabın giden sunucusu yok"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Couldn't send through Outlook.com's mail server"
+msgstr "Outlook.com'un posta sunucusu üzerinden gönderilemedi"
+
 #. interface
 #: crates/ui-egui/src/subscribed.rs
 #, fuzzy
@@ -10388,6 +10394,24 @@ msgstr "Çevrimdışı tutulacak postalar:"
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
 msgstr "Posta Giden Kutusu'nda bekliyor: göndermek için izniniz gerekiyor. Dosya › Bilgi › Yeniden sor"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail waits to be sent: its draft on the server couldn't be found"
+msgstr "Posta gönderilmeyi bekliyor: sunucudaki taslağı bulunamadı"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Mail waits to be sent: there's no permission to send it through Outlook.com's mail server this run"
+msgstr "Posta gönderilmeyi bekliyor: bu sefer Outlook.com'un posta sunucusu üzerinden gönderme izni yok"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail went without a delivery receipt: Outlook.com's mail server doesn't offer them"
+msgstr "Posta teslim bildirimi olmadan gitti: Outlook.com'un posta sunucusu bunu sunmuyor"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -11241,6 +11265,12 @@ msgstr "Microsoft bu hesap için geçerli bir posta yetkilendirmesi döndürmedi
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
 msgstr "Microsoft, MailCraft'ın bu hesabın postasını göndermesine izin vermedi: Giden Kutusu'nda bekliyor"
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Microsoft doesn't let MailCraft keep this mailbox in step with Outlook"
+msgstr "Microsoft, MailCraft'ın bu posta kutusunu Outlook ile eşitlemesine izin vermiyor"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt

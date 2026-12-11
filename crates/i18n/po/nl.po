@@ -4799,6 +4799,12 @@ msgstr "E-mail kon niet worden verzonden"
 msgid "Couldn't send mail: the account has no outgoing server"
 msgstr "E-mail kon niet worden verzonden: het account heeft geen server voor uitgaande e-mail"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Couldn't send through Outlook.com's mail server"
+msgstr "Kon niet verzenden via de mailserver van Outlook.com"
+
 #. interface
 #: crates/ui-egui/src/subscribed.rs
 #, fuzzy
@@ -10055,6 +10061,24 @@ msgstr "E-mail om offline te bewaren:"
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
 msgstr "Mail wacht in het Postvak UIT: verzenden vraagt uw toestemming. Bestand › Info › Opnieuw vragen"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail waits to be sent: its draft on the server couldn't be found"
+msgstr "Mail wacht op verzending: het concept op de server is niet gevonden"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Mail waits to be sent: there's no permission to send it through Outlook.com's mail server this run"
+msgstr "Mail wacht op verzending: deze keer is er geen toestemming om via de mailserver van Outlook.com te verzenden"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail went without a delivery receipt: Outlook.com's mail server doesn't offer them"
+msgstr "Mail is verzonden zonder ontvangstbevestiging: de mailserver van Outlook.com biedt die niet"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -10883,6 +10907,12 @@ msgstr "Microsoft heeft geen geldige e-mailautorisatie voor dit account teruggeg
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
 msgstr "Microsoft heeft MailCraft niet toegestaan de mail van dit account te verzenden: die wacht in het Postvak UIT"
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Microsoft doesn't let MailCraft keep this mailbox in step with Outlook"
+msgstr "Microsoft staat MailCraft niet toe dit postvak met Outlook bij te houden"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt

@@ -4947,6 +4947,12 @@ msgstr "ფოსტა ვერ გაიგზავნა"
 msgid "Couldn't send mail: the account has no outgoing server"
 msgstr "ფოსტა ვერ გაიგზავნა: ანგარიშს გამავალი სერვერი არ აქვს"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Couldn't send through Outlook.com's mail server"
+msgstr "Outlook.com-ის ფოსტის სერვერით გაგზავნა ვერ მოხერხდა"
+
 #. interface
 #: crates/ui-egui/src/subscribed.rs
 #, fuzzy
@@ -10385,6 +10391,24 @@ msgstr "ოფლაინ შესანახი ფოსტა:"
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
 msgstr "ფოსტა გამავალში ელოდება: გაგზავნას თქვენი ნებართვა სჭირდება. ფაილი › ინფორმაცია › ხელახლა კითხვა"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail waits to be sent: its draft on the server couldn't be found"
+msgstr "ფოსტა გაგზავნას ელოდება: მისი მონახაზი სერვერზე ვერ მოიძებნა"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Mail waits to be sent: there's no permission to send it through Outlook.com's mail server this run"
+msgstr "ფოსტა გაგზავნას ელოდება: ამჯერად Outlook.com-ის ფოსტის სერვერით გაგზავნის ნებართვა არ არის"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail went without a delivery receipt: Outlook.com's mail server doesn't offer them"
+msgstr "ფოსტა მიწოდების დადასტურების გარეშე წავიდა: Outlook.com-ის ფოსტის სერვერი მათ არ გვთავაზობს"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -11238,6 +11262,12 @@ msgstr "Microsoft-მა ამ ანგარიშისთვის ფო�
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
 msgstr "Microsoft-მა MailCraft-ს არ მისცა ამ ანგარიშის ფოსტის გაგზავნის ნება: ის გამავალში ელოდება"
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Microsoft doesn't let MailCraft keep this mailbox in step with Outlook"
+msgstr "Microsoft არ აძლევს MailCraft-ს ამ საფოსტო ყუთის Outlook-თან სინქრონიზაციის ნებას"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt

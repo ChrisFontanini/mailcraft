@@ -318,7 +318,13 @@ impl MailApp {
                     // (Its page was asked again for the shared mailboxes' permissions alone: the
                     // organisation has no To Do lists or settings for this account to give, and
                     // that is not put again by itself.)
-                    let said = tl!("Your organisation doesn't let MailCraft keep this mailbox in step with Outlook");
+                    // (A personal account has no organisation: Microsoft said no, #2603.)
+                    let personal = self.session.mailbox.account(account).is_some_and(|a| a.oauth.as_ref().is_some_and(|o| o.is_personal(&a.email)));
+                    let said = if personal {
+                        tl!("Microsoft doesn't let MailCraft keep this mailbox in step with Outlook")
+                    } else {
+                        tl!("Your organisation doesn't let MailCraft keep this mailbox in step with Outlook")
+                    };
                     self.sync_declined.insert(account);
                     self.tasks_sync_refused(account, said);
                     self.rules_sync_refused(account, said);

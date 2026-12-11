@@ -4951,6 +4951,12 @@ msgstr "Poštu se nepodařilo odeslat"
 msgid "Couldn't send mail: the account has no outgoing server"
 msgstr "Poštu se nepodařilo odeslat: účet nemá server pro odchozí poštu"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Couldn't send through Outlook.com's mail server"
+msgstr "Odeslání přes poštovní server Outlook.com se nezdařilo"
+
 #. interface
 #: crates/ui-egui/src/subscribed.rs
 #, fuzzy
@@ -10405,6 +10411,24 @@ msgstr "Pošta uchovávaná offline:"
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
 msgstr "Pošta čeká v Poště k odeslání: k odeslání je potřeba vaše svolení. Soubor › Informace › Zeptat se znovu"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail waits to be sent: its draft on the server couldn't be found"
+msgstr "Pošta čeká na odeslání: její koncept na serveru se nenašel"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Mail waits to be sent: there's no permission to send it through Outlook.com's mail server this run"
+msgstr "Pošta čeká na odeslání: tentokrát chybí svolení odeslat ji přes poštovní server Outlook.com"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail went without a delivery receipt: Outlook.com's mail server doesn't offer them"
+msgstr "Pošta odešla bez potvrzení o doručení: poštovní server Outlook.com je nenabízí"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -11260,6 +11284,12 @@ msgstr "Microsoft nevrátil platné oprávnění k poště pro tento účet"
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
 msgstr "Microsoft nedovolil MailCraftu odeslat poštu tohoto účtu: čeká v Poště k odeslání"
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Microsoft doesn't let MailCraft keep this mailbox in step with Outlook"
+msgstr "Microsoft nedovoluje MailCraftu synchronizovat tuto schránku s Outlookem"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt

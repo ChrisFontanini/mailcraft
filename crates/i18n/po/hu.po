@@ -4942,6 +4942,12 @@ msgstr "Nem tudtam levelet küldeni."
 msgid "Couldn't send mail: the account has no outgoing server"
 msgstr "Nem sikerült e-mailt küldeni: a fióknak nincs kimenő szervere"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Couldn't send through Outlook.com's mail server"
+msgstr "Nem sikerült küldeni az Outlook.com levelezőkiszolgálóján át"
+
 #. interface
 #: crates/ui-egui/src/subscribed.rs
 #, fuzzy
@@ -10366,6 +10372,24 @@ msgstr "Kapcsolat nélkül elérhető levelek:"
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
 msgstr "A levél a Postázandó mappában vár: küldéséhez az Ön engedélye kell. Fájl › Információ › Kérdezze újra"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail waits to be sent: its draft on the server couldn't be found"
+msgstr "A levél küldésre vár: a piszkozata nem található a kiszolgálón"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Mail waits to be sent: there's no permission to send it through Outlook.com's mail server this run"
+msgstr "A levél küldésre vár: ezúttal nincs engedély az Outlook.com levelezőkiszolgálóján át küldeni"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail went without a delivery receipt: Outlook.com's mail server doesn't offer them"
+msgstr "A levél kézbesítési visszaigazolás nélkül ment el: az Outlook.com levelezőkiszolgálója nem kínál ilyet"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -11219,6 +11243,12 @@ msgstr "A Microsoft nem adott vissza érvényes levelezési jogosultságot ehhez
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
 msgstr "A Microsoft nem engedte, hogy a MailCraft elküldje a fiók leveleit: a Postázandó mappában várnak"
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Microsoft doesn't let MailCraft keep this mailbox in step with Outlook"
+msgstr "A Microsoft nem engedi, hogy a MailCraft szinkronban tartsa ezt a postafiókot az Outlookkal"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt

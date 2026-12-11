@@ -4947,6 +4947,12 @@ msgstr "לא ניתן לשלוח דואר"
 msgid "Couldn't send mail: the account has no outgoing server"
 msgstr "לא ניתן לשלוח דואר: לא הוגדר לחשבון שרת דואר יוצא"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Couldn't send through Outlook.com's mail server"
+msgstr "לא ניתן לשלוח דרך שרת הדואר של Outlook.com"
+
 #. interface
 #: crates/ui-egui/src/subscribed.rs
 #, fuzzy
@@ -10385,6 +10391,24 @@ msgstr "דואר לשמירה במצב לא מקוון:"
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
 msgstr "הדואר ממתין בתיבת הדואר היוצא: שליחתו דורשת את הרשאתך. קובץ › מידע › לשאול שוב"
 
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail waits to be sent: its draft on the server couldn't be found"
+msgstr "הדואר ממתין לשליחה: הטיוטה שלו בשרת לא נמצאה"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail.rs
+#, fuzzy
+msgid "Mail waits to be sent: there's no permission to send it through Outlook.com's mail server this run"
+msgstr "הדואר ממתין לשליחה: הפעם אין הרשאה לשלוח אותו דרך שרת הדואר של Outlook.com"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs
+#, fuzzy
+msgid "Mail went without a delivery receipt: Outlook.com's mail server doesn't offer them"
+msgstr "הדואר נשלח ללא אישור מסירה: שרת הדואר של Outlook.com אינו מציע אותם"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -11238,6 +11262,12 @@ msgstr "Microsoft לא החזירה הרשאת דואר תקפה לחשבון ז
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
 msgstr "Microsoft לא אפשרה ל-MailCraft לשלוח את הדואר של חשבון זה: הוא ממתין בתיבת הדואר היוצא"
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Microsoft doesn't let MailCraft keep this mailbox in step with Outlook"
+msgstr "Microsoft לא מאפשרת ל-MailCraft לסנכרן תיבת דואר זו עם Outlook"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt

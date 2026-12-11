@@ -14,6 +14,7 @@ use mailcraft_model::{Directory, Id, OAuth, OAuthProvider};
 use serde_json::json;
 
 use crate::dialogs::Dialog;
+use crate::task_sync::Permission;
 use crate::{GraphRequest, GraphResult, MailApp, Services};
 
 const OWNER: &str = "noor@example.org";
@@ -128,4 +129,51 @@ fn a_work_account_is_never_asked_about_sending() {
     drive(&mut app);
     assert_eq!(runs.lock().unwrap().first(), Some(&(owner, false)));
     assert!(question(&app).is_none() && !app.smtp_send_waiting(owner));
+}
+
+/// A page that came back without sending isn't put again at every Send/Receive: the mail waits,
+/// the status line says so, and File › Info's Ask again still puts it.
+#[test]
+fn a_page_without_sending_is_not_asked_again_by_itself_and_ask_again_still_works() {
+    let (mut app, owner, _, _) = window();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    assert!(question(&app).is_some());
+    app.dialog = None;
+    let tokens = Tokens { access: "a".into(), refresh: "ref-2".into(), email: OWNER.into(), shared_not_given: true, ..Default::default() };
+    app.sync_signed_in(owner, Ok(tokens), None);
+    assert!(app.status_msg.as_ref().is_some_and(|(said, _)| said.contains("waits in the Outbox")));
+    // The next Send/Receive still finds it missing: no second question.
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    assert!(question(&app).is_none(), "not asked again by itself");
+    assert!(app.smtp_send_waiting(owner));
+    // Ask again puts it.
+    assert!(app.ask_sync_again(owner));
+    assert!(question(&app).is_some());
+}
+
+/// A personal account has no organisation: a page that gave nothing of keeping in step says
+/// Microsoft didn't let it.
+#[test]
+fn a_personal_accounts_page_that_gave_nothing_names_no_organisation() {
+    let (mut app, owner, _, _) = window();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    app.dialog = None;
+    let tokens = Tokens {
+        access: "a".into(),
+        refresh: "ref-2".into(),
+        email: OWNER.into(),
+        sync_not_given: true,
+        shared_not_given: true,
+        ..Default::default()
+    };
+    app.session.driver.tasks.perm.insert(owner, Permission::Needed);
+    app.sync_signed_in(owner, Ok(tokens), None);
+    let why = match app.session.driver.tasks.perm.get(&owner) {
+        Some(Permission::Refused(why)) => why.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(why.starts_with("Microsoft doesn't let") && !why.contains("organisation"), "{why}");
 }
