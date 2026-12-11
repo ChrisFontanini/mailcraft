@@ -4752,6 +4752,12 @@ msgstr "Denetlenemedi"
 msgid "Couldn't check for new mail"
 msgstr "Yeni e-posta denetlenemedi"
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr "Sunucuda '{subject}' iletisinin bir kopyası olduğu doğrulanamadı ve yeniden denenmeyecek: ileti burada kalıyor."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
@@ -20627,12 +20633,6 @@ msgstr "Seçtiğiniz kişiler"
 #, fuzzy
 msgid "The conversations' messages in other folders stay where they are."
 msgstr "Görüşmelerin diğer klasörlerdeki iletileri oldukları yerde kalır."
-
-#. what a command says
-#: crates/engine/src/cmd/account.rs
-#, fuzzy
-msgid "The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only."
-msgstr "'{subject}' iletisinin kopyası sunucuda saklanamadı: ileti yalnızca bu bilgisayarda saklanıyor."
 
 #. interface
 #: crates/ui-egui/src/spelling.rs

@@ -3944,6 +3944,11 @@ msgstr ""
 msgid "Couldn't check for new mail"
 msgstr ""
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr ""
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 msgid "Couldn't delete messages from \"{name}\""
@@ -17088,11 +17093,6 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/dialogs.rs
 msgid "The conversations' messages in other folders stay where they are."
-msgstr ""
-
-#. what a command says
-#: crates/engine/src/cmd/account.rs
-msgid "The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only."
 msgstr ""
 
 #. interface

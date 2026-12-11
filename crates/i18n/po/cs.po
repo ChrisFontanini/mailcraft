@@ -4753,6 +4753,12 @@ msgstr "Nepodařilo se zkontrolovat"
 msgid "Couldn't check for new mail"
 msgstr "Nepodařilo se zkontrolovat novou poštu"
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr "Nepodařilo se ověřit, že server má kopii „{subject}“, a znovu se to zkoušet nebude: zpráva zůstává zde."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
@@ -20655,12 +20661,6 @@ msgstr "Kontakty, které jste vybrali"
 #, fuzzy
 msgid "The conversations' messages in other folders stay where they are."
 msgstr "Zprávy konverzací v jiných složkách zůstanou, kde jsou."
-
-#. what a command says
-#: crates/engine/src/cmd/account.rs
-#, fuzzy
-msgid "The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only."
-msgstr "Kopii zprávy „{subject}“ se nepodařilo uložit na server: zpráva je uložena pouze v tomto počítači."
 
 #. interface
 #: crates/ui-egui/src/spelling.rs

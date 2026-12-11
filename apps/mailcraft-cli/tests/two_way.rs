@@ -925,7 +925,7 @@ fn an_imap_sent_copy_retry_requires_the_original_signed_bytes() {
             assert!(r.server("Sent Items").is_empty(), "an unsigned copy must never be uploaded");
             // Kept on this computer only, said once, and never tried again (#2657).
             let said = apply_sync(&mut r.s, result).unwrap()["errors"].to_string();
-            assert!(said.contains("kept on this computer only"), "{said}");
+            assert!(said.contains("won't be tried again"), "{said}");
             assert_eq!(r.waiting(), 0);
             assert!(!r.sync()["errors"].to_string().contains("Signed plans"));
             assert!(r.server("Sent Items").is_empty());

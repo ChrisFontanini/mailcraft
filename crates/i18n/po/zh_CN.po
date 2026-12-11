@@ -4741,6 +4741,12 @@ msgstr "无法检查"
 msgid "Couldn't check for new mail"
 msgstr "无法检查新邮件"
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr "无法确认服务器上有“{subject}”的副本，且不会再次尝试：邮件保留在这里。"
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
@@ -20578,12 +20584,6 @@ msgstr "您选择的联系人"
 #, fuzzy
 msgid "The conversations' messages in other folders stay where they are."
 msgstr "这些会话在其他文件夹中的邮件仍保留在原处。"
-
-#. what a command says
-#: crates/engine/src/cmd/account.rs
-#, fuzzy
-msgid "The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only."
-msgstr "无法在服务器上保留“{subject}”的副本：该邮件仅保存在这台计算机上。"
 
 #. interface
 #: crates/ui-egui/src/spelling.rs

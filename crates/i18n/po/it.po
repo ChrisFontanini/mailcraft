@@ -4740,6 +4740,12 @@ msgstr "Impossibile controllare"
 msgid "Couldn't check for new mail"
 msgstr "Impossibile controllare la nuova posta"
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr "Impossibile confermare che il server abbia una copia di «{subject}», e non si riproverà: il messaggio resta qui."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
@@ -20577,12 +20583,6 @@ msgstr "I contatti selezionati"
 #, fuzzy
 msgid "The conversations' messages in other folders stay where they are."
 msgstr "I messaggi delle conversazioni in altre cartelle restano dove sono."
-
-#. what a command says
-#: crates/engine/src/cmd/account.rs
-#, fuzzy
-msgid "The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only."
-msgstr "Non è stato possibile conservare la copia di «{subject}» sul server: il messaggio è conservato solo su questo computer."
 
 #. interface
 #: crates/ui-egui/src/spelling.rs

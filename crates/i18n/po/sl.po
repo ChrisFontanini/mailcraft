@@ -4762,6 +4762,12 @@ msgstr "Ni bilo mogoče preveriti"
 msgid "Couldn't check for new mail"
 msgstr "Nove pošte ni bilo mogoče preveriti"
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr "Ni bilo mogoče potrditi, da ima strežnik kopijo »{subject}«, in ne bo ponovnega poskusa: sporočilo ostane tukaj."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
@@ -20693,12 +20699,6 @@ msgstr "Stiki, ki ste jih izbrali"
 #, fuzzy
 msgid "The conversations' messages in other folders stay where they are."
 msgstr "Sporočila pogovorov v drugih mapah ostanejo, kjer so."
-
-#. what a command says
-#: crates/engine/src/cmd/account.rs
-#, fuzzy
-msgid "The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only."
-msgstr "Kopije sporočila »{subject}« ni bilo mogoče shraniti na strežnik: sporočilo je shranjeno samo v tem računalniku."
 
 #. interface
 #: crates/ui-egui/src/spelling.rs

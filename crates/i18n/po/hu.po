@@ -4744,6 +4744,12 @@ msgstr "Nem sikerült ellenőrizni"
 msgid "Couldn't check for new mail"
 msgstr "Nem tudtam új levelet keresni."
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr "Nem sikerült megerősíteni, hogy a kiszolgálón van-e másolat a(z) „{subject}” üzenetről, és nem próbálkozunk újra: az üzenet itt marad."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
@@ -20590,12 +20596,6 @@ msgstr "A kapcsolatok, amiket választottál"
 #, fuzzy
 msgid "The conversations' messages in other folders stay where they are."
 msgstr "A beszélgetések üzenetei más mappákban maradnak, ahol vannak."
-
-#. what a command says
-#: crates/engine/src/cmd/account.rs
-#, fuzzy
-msgid "The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only."
-msgstr "A(z) „{subject}” másolatát nem sikerült a kiszolgálón tárolni: az üzenet csak ezen a számítógépen van meg."
 
 #. interface
 #: crates/ui-egui/src/spelling.rs

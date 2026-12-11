@@ -4749,6 +4749,12 @@ msgstr "לא ניתן היה לבדוק"
 msgid "Couldn't check for new mail"
 msgstr "לא ניתן לבדוק אם התקבל דואר חדש"
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr "לא ניתן היה לאשר שבשרת יש עותק של '{subject}', ולא ייעשה ניסיון נוסף: ההודעה נשארת כאן."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
@@ -20624,12 +20630,6 @@ msgstr "אנשי הקשר שבחרת"
 #, fuzzy
 msgid "The conversations' messages in other folders stay where they are."
 msgstr "הודעות השיחות בתיקיות אחרות נשארות במקומן."
-
-#. what a command says
-#: crates/engine/src/cmd/account.rs
-#, fuzzy
-msgid "The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only."
-msgstr "לא ניתן היה לשמור את העותק של '{subject}' בשרת: ההודעה נשמרת במחשב זה בלבד."
 
 #. interface
 #: crates/ui-egui/src/spelling.rs

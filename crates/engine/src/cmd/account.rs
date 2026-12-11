@@ -2388,7 +2388,8 @@ impl OnServer {
         // The copy of a sent message waiting to go up is looked for in Sent Items, wherever the
         // message is here now: moved on meanwhile, it follows the copy ([`matched`], #2657).
         if let Some(sent_items) = mb.folder_of_kind(account, FolderKind::Sent) {
-            for id in waiting_sent_copies(mb, account) {
+            let taken = mb.messages.values().filter(|m| m.account == account && m.uid == 0 && sent_copy(&m.placed)).map(|m| m.id);
+            for id in waiting_sent_copies(mb, account).into_iter().chain(taken.collect::<Vec<_>>()) {
                 let expected = self.expected.entry(sent_items).or_default();
                 if mb.message(id).is_some_and(|m| m.account == account && m.uid == 0) && !expected.contains(&id) {
                     expected.push(id);
@@ -2605,7 +2606,7 @@ fn sent_copies_kept_here(mb: &mut Mailbox, account: Id, ids: &[Id], lang: mailcr
             continue;
         }
         let subject = if subject.trim().is_empty() { lang.t("(no subject)").to_string() } else { subject };
-        let line = lang.t("The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only.");
+        let line = lang.t("Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here.");
         said.push(mailcraft_i18n::fmt(line, &[("subject", &subject)]));
     }
 }
@@ -3003,14 +3004,16 @@ fn matched(mb: &mut Mailbox, on_server: &mut OnServer, folder: Id, theirs: &Mess
     let original = original_id(theirs);
     let same_id = |m: &Message| !m.message_id.is_empty() && (m.message_id == theirs.message_id || Some(m.message_id.as_str()) == original);
     // The marker of the copy of a sent message waiting to go up, which is looked for in Sent
-    // Items whatever folder the message is in here now (#2657).
-    let sent_marker = |m: &Message| {
-        mb.queued.iter().find_map(|q| match q {
-            Queued::PlaceMessage { account: a, message, marker, .. } if in_sent_items && *a == account && *message == m.id && sent_copy(marker) => {
-                Some(marker.as_str())
+    // Items whatever folder the message is in here now (#2657); also of one taken by the server
+    // and no longer waiting, which it still carries until its copy comes down (#2657 review).
+    let sent_marker = |m: &'_ Message| -> Option<String> {
+        let waits = mb.queued.iter().find_map(|q| match q {
+            Queued::PlaceMessage { account: a, message, marker, .. } if *a == account && *message == m.id && sent_copy(marker) => {
+                Some(marker.clone())
             }
             _ => None,
-        })
+        });
+        waits.or_else(|| sent_copy(&m.placed).then(|| m.placed.clone())).filter(|_| in_sent_items)
     };
     let waiting = |id: &Id| {
         mb.message(*id).filter(|m| m.account == account && m.uid == 0 && ((m.folder == folder && m.synced.is_some()) || sent_marker(m).is_some()))
@@ -3021,7 +3024,7 @@ fn matched(mb: &mut Mailbox, on_server: &mut OnServer, folder: Id, theirs: &Mess
     // was sent all the same (#2657).
     let carries = |marker: &str| theirs.header_values(mailcraft_mime::PLACE_HEADER).any(|value| value == marker);
     let known = |m: &Message| match sent_marker(m) {
-        Some(marker) => carries(marker) || same_id(m),
+        Some(marker) => carries(&marker) || same_id(m),
         None if m.placed.is_empty() => same_id(m),
         None => carries(&m.placed),
     };
