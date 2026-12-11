@@ -369,6 +369,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_zero_u8(n: &u8) -> bool {
+    *n == 0
+}
+
 impl Folder {
     /// Put the folder under `parent`. Moved to another parent it goes last there: its place among
     /// the old siblings means nothing among the new ones (#1514).
@@ -1276,6 +1280,10 @@ pub enum Queued {
         copy: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<Id>,
+        /// Of the copy of a sent message: how many runs it went with and still waits, by which
+        /// it is given up on before it can wait, or go up again, for ever (#2657).
+        #[serde(default, skip_serializing_if = "is_zero_u8")]
+        tries: u8,
     },
 }
 
@@ -3386,7 +3394,33 @@ impl Mailbox {
             return;
         }
         let marker = self.place_marker(id, "");
-        self.queued.push(Queued::PlaceMessage { account, message: id, marker, copy: false, from: None });
+        self.queued.push(Queued::PlaceMessage { account, message: id, marker, copy: false, from: None, tries: 0 });
+    }
+
+    /// `id` leaves its account (deleted for good, moved out of it) while the copy of what was sent
+    /// waits to go up: a run whose answer was lost may have put that copy in the account's
+    /// mailbox for sent mail all the same. The deletion that takes it from there once it comes
+    /// down, found by its Message-ID ([`Pending::Delete`] with UID 0), so that it never comes back
+    /// as the message (#2657). None when no such copy waits.
+    pub(crate) fn sent_copy_gone_after(&self, id: Id) -> Option<Pending> {
+        // (Only an IMAP account's sent mail has one: a big removal elsewhere never looks.)
+        let imap = |m: &Message| self.account(m.account).is_some_and(|a| a.kind == AccountKind::Imap);
+        let m = self.message(id).filter(|m| m.uid == 0 && !m.message_id.is_empty() && imap(m))?;
+        let waits = |q: &Queued| {
+            matches!(q, Queued::PlaceMessage { account, message, marker, .. }
+                if *account == m.account && *message == id && marker.starts_with(crate::sync::SENT_COPY_MARKER))
+        };
+        if !self.queued.iter().any(waits) {
+            return None;
+        }
+        let from = self.folder_of_kind(m.account, FolderKind::Sent).and_then(|f| self.folder(f)).map(|f| f.remote.clone())?;
+        (!from.is_empty()).then(|| Pending::Delete {
+            account: m.account,
+            from,
+            uid: 0,
+            message_id: m.message_id.clone(),
+            seen: Some(MailIdentity::of(m)),
+        })
     }
 
     /// A marker for a copy made in another mailbox: a value used once in this mailbox's life, and
@@ -3411,7 +3445,9 @@ impl Mailbox {
     /// message again and this copy goes at once.
     fn place_called_off(&mut self, id: Id, to: Id, waits: Waits) {
         if waits.may() {
+            let gone_after = self.sent_copy_gone_after(id);
             self.queued.retain(|q| !matches!(q, Queued::PlaceMessage { message, .. } if *message == id));
+            self.pending.extend(gone_after);
         }
         let elsewhere = self.original_elsewhere(id, waits);
         let Some(m) = self.message(id) else { return };
@@ -3560,7 +3596,7 @@ impl Mailbox {
             m.server = None;
             crate::auth_results::forget_stamps(m);
             m.lies_in(folder, to_account, uid, synced);
-            self.queued.push(Queued::PlaceMessage { account: to_account, message: id, marker, copy: false, from });
+            self.queued.push(Queued::PlaceMessage { account: to_account, message: id, marker, copy: false, from, tries: 0 });
             return Ok(true);
         }
         if !self.is_graph(from_account) {
@@ -3674,7 +3710,7 @@ impl Mailbox {
             hold_if_put_in_outbox(&mut copy, self.is_imap_outbox(folder));
             let new = self.add_message(copy)?;
             let marker = self.place_marker(new, &source);
-            self.queued.push(Queued::PlaceMessage { account: to_account, message: new, marker, copy: true, from: None });
+            self.queued.push(Queued::PlaceMessage { account: to_account, message: new, marker, copy: true, from: None, tries: 0 });
             return Ok(new);
         }
         if from_account != to_account && self.puts_on_server(to_account) {

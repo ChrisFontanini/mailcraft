@@ -2262,7 +2262,11 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     let moved_now = gmail_moved(mb, account, &result.gmail_moved);
     let lang = s.interface_language;
     gmail_refused(mb, account, (&result.gmail_refused, result.gmail_unsent), lang, &mut result.errors);
-    places_finished(mb, account, &mut on_server, &result.placed, &result.unplaced);
+    let mut kept_here = places_finished(mb, account, &mut on_server, &result.placed, &result.unplaced);
+    // A copy of a sent message waits a few runs at most (#2657).
+    kept_here.extend(result.deferred.iter().take(MAX_PLACES).copied().filter(|id| sent_copy_tried(mb, account, *id)));
+    kept_here.extend(sent_copies_that_cannot_go(mb, account));
+    sent_copies_kept_here(mb, account, &kept_here, lang, &mut result.errors);
     on_server.expect(mb, account);
     adopt_listed(mb, account, &mut on_server, &result.listed);
     if !result.listed.is_empty() {
@@ -2482,7 +2486,7 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
             && let Some(m) = mb.message_mut(*id).ok().filter(|m| fresh(m))
         {
             m.placed = marker.clone();
-            mb.queued.push(Queued::PlaceMessage { account, message: *id, marker: marker.clone(), copy: false, from: None });
+            mb.queued.push(Queued::PlaceMessage { account, message: *id, marker: marker.clone(), copy: false, from: None, tries: 0 });
         }
     }
     // The server's copy is marked as read.
@@ -2532,12 +2536,13 @@ fn sent_copy(marker: &str) -> bool {
 }
 
 /// The copy of the sent message `id` is no longer to go up (the server has no mailbox for sent
-/// mail, or wouldn't take it): the message stays where it is, on this computer only.
-fn sent_copy_kept_here(mb: &mut Mailbox, account: Id, id: Id) {
+/// mail, or wouldn't take it): the message stays where it is, on this computer only. Returns
+/// whether it waited.
+fn sent_copy_kept_here(mb: &mut Mailbox, account: Id, id: Id) -> bool {
     let waited =
         |q: &Queued| matches!(q, Queued::PlaceMessage { account: a, message, marker, .. } if *a == account && *message == id && sent_copy(marker));
     if !mb.queued.iter().any(waited) {
-        return;
+        return false;
     }
     mb.queued.retain(|q| !waited(q));
     if let Ok(m) = mb.message_mut(id)
@@ -2545,6 +2550,45 @@ fn sent_copy_kept_here(mb: &mut Mailbox, account: Id, id: Id) {
         && m.uid == 0
     {
         (m.synced, m.placed) = (None, String::new());
+    }
+    true
+}
+
+/// The copy of the sent message `id` went with a run and waits still: counted. Returns whether
+/// it has waited through [`MAX_TRIES`] runs now, and is not to wait or go up again (#2657).
+fn sent_copy_tried(mb: &mut Mailbox, account: Id, id: Id) -> bool {
+    for q in &mut mb.queued {
+        if let Queued::PlaceMessage { account: a, message, marker, tries, .. } = q
+            && *a == account
+            && *message == id
+            && sent_copy(marker)
+        {
+            *tries = tries.saturating_add(1);
+            return *tries >= MAX_TRIES;
+        }
+    }
+    false
+}
+
+/// The copies of sent messages that can't go up from here: one whose Encrypted bytes aren't here
+/// would go up as the note shown in their place, and one whose text couldn't be read here as
+/// what was read of it (#2657).
+fn sent_copies_that_cannot_go(mb: &Mailbox, account: Id) -> Vec<Id> {
+    let cannot = |m: &Message| m.sealed_draft || m.only_a_part_here() || m.kept.as_deref().is_some_and(|k| k.failed);
+    waiting_sent_copies(mb, account).into_iter().filter(|id| mb.message(*id).is_some_and(cannot)).collect()
+}
+
+/// The copies of the sent messages `ids` aren't kept on the server after all ([`sent_copy_kept_here`]):
+/// the owner is told, once for each.
+fn sent_copies_kept_here(mb: &mut Mailbox, account: Id, ids: &[Id], lang: mailcraft_i18n::Lang, said: &mut Vec<String>) {
+    for id in ids {
+        let subject = mb.message(*id).map(|m| m.subject.chars().filter(|c| !c.is_control()).take(60).collect::<String>()).unwrap_or_default();
+        if !sent_copy_kept_here(mb, account, *id) {
+            continue;
+        }
+        let subject = if subject.trim().is_empty() { lang.t("(no subject)").to_string() } else { subject };
+        let line = lang.t("The copy of '{subject}' couldn't be kept on the server: the message is kept on this computer only.");
+        said.push(mailcraft_i18n::fmt(line, &[("subject", &subject)]));
     }
 }
 
@@ -2711,7 +2755,8 @@ fn deletes_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, del
 /// when it comes down. One moved on in the account meanwhile is moved there from where the
 /// server has it; one moved away, deleted or undone meanwhile has its copy deleted there again.
 /// One the server wouldn't take goes back to where it came from ([`super::graph_place::put_back`]).
-fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, placed: &[Placed], unplaced: &[Id]) {
+fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, placed: &[Placed], unplaced: &[Id]) -> Vec<Id> {
+    let mut kept_here = Vec::new();
     let waiting = |mb: &Mailbox, id: Id| {
         mb.queued.iter().position(|q| matches!(q, Queued::PlaceMessage { account: a, message, .. } if *a == account && *message == id))
     };
@@ -2733,7 +2778,14 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
         match here {
             Some(folder) if folder == done.to_folder => {
                 let taken = if sent_unsaid {
-                    entry.and_then(|at| mb.queued.get(at)).cloned()
+                    let taken = entry.and_then(|at| mb.queued.get(at)).cloned();
+                    // The server took it: it isn't put there again for ever, should it never be
+                    // found there (a server that drops the marker and changes the Message-ID).
+                    if sent_copy_tried(mb, account, done.message) {
+                        mb.queued
+                            .retain(|q| !matches!(q, Queued::PlaceMessage { message, marker, .. } if *message == done.message && sent_copy(marker)));
+                    }
+                    taken
                 } else {
                     entry.filter(|at| *at < mb.queued.len()).map(|at| mb.queued.remove(at))
                 };
@@ -2766,7 +2818,14 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
             }
             // Moved on in the account meanwhile: the next run takes it from where the server has it.
             Some(to) => {
-                let Some((from, uid)) = there else { continue };
+                let Some((from, uid)) = there else {
+                    // (Nor is the copy of a sent message, which the message follows once it is found.)
+                    if sent_unsaid && sent_copy_tried(mb, account, done.message) {
+                        mb.queued
+                            .retain(|q| !matches!(q, Queued::PlaceMessage { message, marker, .. } if *message == done.message && sent_copy(marker)));
+                    }
+                    continue;
+                };
                 if let Some(at) = entry.filter(|at| *at < mb.queued.len()) {
                     mb.queued.remove(at);
                 }
@@ -2790,7 +2849,7 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
         // The copy of a sent message the server wouldn't take (said already): the message stays
         // where it is, on this computer only (#2657).
         if matches!(mb.queued.get(at), Some(Queued::PlaceMessage { marker, .. }) if sent_copy(marker)) {
-            sent_copy_kept_here(mb, account, *id);
+            kept_here.push(*id);
             continue;
         }
         let (copy, from) = match mb.queued.remove(at) {
@@ -2799,6 +2858,7 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
         };
         super::graph_place::put_back(mb, *id, copy, from);
     }
+    kept_here
 }
 
 /// Messages moved into the account out of another IMAP account that are this server's messages
@@ -3090,7 +3150,9 @@ fn waited_for(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, folder: I
             _ => None,
         };
         let Some((id, uid)) = found else {
-            dropped = true;
+            // A deletion of a message the mailbox doesn't have at all has nothing left to do: the
+            // owner isn't told it will show again, for it won't (#2657).
+            dropped |= !(matches!(p, Pending::Delete { .. }) && !copies.contains_key(&message_id));
             return false;
         };
         // Taken: another change waiting for the same id finds no copy left.

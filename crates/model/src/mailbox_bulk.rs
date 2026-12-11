@@ -182,8 +182,11 @@ impl Mailbox {
             }
             None => {
                 let from = self.folder(was_in).filter(|f| f.account == account && !f.remote.is_empty()).map(|f| f.remote.clone());
-                // (Or one whose copy hasn't come down yet: deleted there once it is matched.)
-                if let Some(from) = from.filter(|_| uid != 0 || (awaiting && seen.is_some())) {
+                // (Or one whose copy hasn't come down yet: deleted there once it is matched. Also
+                // one whose copy of what was sent waits to go up, should it be there, #2657.)
+                if let Some(gone_after) = self.sent_copy_gone_after(id) {
+                    self.pending.push(gone_after);
+                } else if let Some(from) = from.filter(|_| uid != 0 || (awaiting && seen.is_some())) {
                     self.pending.push(Pending::Delete { account, from, uid, message_id, seen });
                 }
             }

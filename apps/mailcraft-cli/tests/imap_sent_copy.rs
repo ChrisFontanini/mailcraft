@@ -26,6 +26,11 @@ fn mailbox(raw: &str, flags: &str, uid_validity: u32) -> FakeMailbox {
     FakeMailbox { raw: raw.into(), flags: flags.into(), uid_validity, messages: Vec::new(), refuse_open: false, next_uid: 0 }
 }
 
+/// The problems an answer to taking in a run tells.
+fn said(taken: &serde_json::Value) -> Vec<String> {
+    taken["errors"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(str::to_string)).collect()
+}
+
 struct Rig {
     imap: FakeImap,
     smtp: FakeSmtp,
@@ -73,14 +78,13 @@ impl Rig {
         self.titled(subject)
     }
 
-    /// One whole run, every piece taken in; returns the problems it told.
+    /// One whole run, every piece taken in; returns the problems it told, and those taking it in
+    /// told.
     fn sync(&mut self) -> Vec<String> {
         let mut request = sync_request(&self.s, self.account).unwrap();
         request.password = PASSWORD.into();
         let result = mailcraft_net::sync(&request);
-        let errors = result.errors.clone();
-        apply_sync(&mut self.s, result).unwrap();
-        errors
+        said(&apply_sync(&mut self.s, result).unwrap())
     }
 
     /// A run whose pieces are taken in until `last` is, and no further: the program was closed or
@@ -107,8 +111,7 @@ impl Rig {
         let (mut totals, mut then, mut errors) = (SyncTotals::default(), Some(then), Vec::new());
         mailcraft_net::sync_with(&request, &AtomicBool::new(false), &mut |piece| {
             let now = after(&piece);
-            errors.extend(piece.errors.clone());
-            apply_sync_part(&mut self.s, &mut totals, piece).unwrap();
+            errors.extend(said(&apply_sync_part(&mut self.s, &mut totals, piece).unwrap()));
             if now && let Some(then) = then.take() {
                 then(&mut self.s);
             }
@@ -381,5 +384,182 @@ fn a_message_moved_out_of_sent_items_while_its_run_goes_on_follows_its_one_copy(
         let m = rig.message(id);
         assert!(m.folder == projects && m.uid != 0 && !rig.waits(id), "uidplus: {uidplus}: {:?}", (m.folder, m.uid));
         assert_eq!(rig.delivered(), 1);
+    }
+}
+
+/// How many APPENDs the server was asked for.
+fn appends(rig: &Rig) -> usize {
+    rig.imap.world().log.iter().filter(|line| line.contains(" APPEND ")).count()
+}
+
+/// How many of `errors` say the copy of `subject` is kept on this computer only.
+fn kept_here_said(errors: &[String], subject: &str) -> usize {
+    errors.iter().filter(|e| e.contains(subject) && e.contains("kept on this computer only")).count()
+}
+
+/// A server that won't search for the copy: it is never put there blind, and doesn't wait for
+/// ever either. After a few runs it is kept on this computer only, and that is said once (#2657
+/// review).
+#[test]
+fn a_copy_that_cannot_be_looked_for_waits_a_few_runs_and_is_then_kept_here() {
+    let mut rig = Rig::new();
+    let id = rig.send("Unsearchable");
+    rig.imap.world().refuse = vec!["APPEND".into(), "SEARCH UNDELETED HEADER".into()];
+    rig.sync();
+    let before = appends(&rig);
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        assert!(rig.waits(id));
+        said.extend(rig.sync());
+    }
+    assert_eq!(appends(&rig), before, "never put there blind");
+    assert_eq!(kept_here_said(&said, "Unsearchable"), 1, "{said:?}");
+    assert!(rig.in_sent_items(id) && !rig.waits(id));
+    assert!(rig.message(id).synced.is_none() && rig.message(id).placed.is_empty());
+    // Nothing more is said or tried.
+    rig.imap.world().refuse.clear();
+    assert_eq!(rig.sync(), Vec::<String>::new());
+    assert_eq!((appends(&rig), rig.copies_there("Unsearchable")), (before, 0));
+}
+
+/// A server that can't take the copy just now ([OVERQUOTA]): it is tried again with the next run,
+/// and goes up once when the server takes it (#2657 review).
+#[test]
+fn a_copy_the_server_cannot_take_for_now_goes_up_once_it_can() {
+    let mut rig = Rig::new();
+    let id = rig.send("Full for now");
+    rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [OVERQUOTA] mailbox full\r\n".into())];
+    for _ in 0..3 {
+        let errors = rig.sync();
+        assert!(errors.iter().any(|e| e.contains("Full for now")) && kept_here_said(&errors, "Full for now") == 0, "{errors:?}");
+        assert!(rig.waits(id));
+    }
+    rig.imap.world().answers.clear();
+    assert_eq!(rig.sync(), Vec::<String>::new());
+    rig.settled(id, "Full for now");
+}
+
+/// ...and after a few runs it can't, it is kept on this computer only, said once.
+#[test]
+fn a_copy_the_server_cannot_take_for_a_few_runs_is_kept_here() {
+    let mut rig = Rig::new();
+    let id = rig.send("Still full");
+    rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [UNAVAILABLE] try later\r\n".into())];
+    let mut said = Vec::new();
+    for _ in 0..6 {
+        said.extend(rig.sync());
+    }
+    assert_eq!(kept_here_said(&said, "Still full"), 1, "{said:?}");
+    assert!(rig.in_sent_items(id) && !rig.waits(id));
+    // The run that sent it, and three more.
+    assert_eq!(appends(&rig), 4);
+}
+
+/// A server without UIDPLUS that drops the marker from what it keeps: the copy is known by the
+/// Message-ID it went with, and is there once (#2657 review).
+#[test]
+fn a_copy_whose_marker_the_server_drops_is_there_once() {
+    let mut rig = Rig::with(false);
+    rig.imap.world().strip_on_append = vec!["X-MailCraft-Place".into()];
+    let id = rig.send("Unmarked");
+    for _ in 0..3 {
+        assert_eq!(rig.sync(), Vec::<String>::new());
+    }
+    assert_eq!((rig.here("Unmarked"), appends(&rig)), (1, 1));
+    rig.settled(id, "Unmarked");
+}
+
+/// ...and one that changes the Message-ID too, so that the copy can't be known at all: it is
+/// put there a few times at most, never for ever.
+#[test]
+fn a_copy_that_cannot_be_known_again_is_not_put_there_for_ever() {
+    let mut rig = Rig::with(false);
+    rig.imap.world().strip_on_append = vec!["X-MailCraft-Place".into(), "Message-ID".into()];
+    let id = rig.send("Unknowable");
+    for _ in 0..8 {
+        rig.sync();
+    }
+    let appended = appends(&rig);
+    assert!(appended <= 4, "{appended}");
+    assert!(!rig.waits(id));
+    rig.sync();
+    assert_eq!(appends(&rig), appended);
+}
+
+/// One whose Encrypted bytes aren't here can't go up: it is kept on this computer only, said
+/// once, and doesn't wait for ever (#2657 review).
+#[test]
+fn a_copy_that_cannot_go_from_here_is_kept_here_and_said_once() {
+    let mut rig = Rig::new();
+    let id = rig.send("Sealed");
+    rig.imap.world().refuse = vec!["APPEND".into()];
+    rig.sync();
+    rig.imap.world().refuse.clear();
+    assert!(rig.waits(id));
+    rig.s.mailbox.message_mut(id).unwrap().sealed_draft = true;
+    let before = appends(&rig);
+    let errors = rig.sync();
+    assert_eq!(kept_here_said(&errors, "Sealed"), 1, "{errors:?}");
+    assert!(!rig.waits(id) && rig.in_sent_items(id));
+    assert_eq!(rig.sync(), Vec::<String>::new());
+    assert_eq!(appends(&rig), before);
+}
+
+/// A sent message whose copy waits can be moved to the Outbox and sent again: it then has the
+/// one copy of what went last (#2657 review).
+#[test]
+fn a_message_whose_copy_waits_can_be_sent_again() {
+    let mut rig = Rig::new();
+    let id = rig.send("Again");
+    rig.imap.world().refuse = vec!["APPEND".into()];
+    rig.sync();
+    rig.imap.world().refuse.clear();
+    assert!(rig.waits(id));
+    let outbox = rig.s.mailbox.folder_of_kind(rig.account, FolderKind::Outbox).unwrap();
+    rig.s.run("mail.move", &json!({"id": id, "folder": outbox})).unwrap();
+    rig.s.run("mail.sendAgain", &json!({"id": id})).unwrap();
+    for _ in 0..2 {
+        assert_eq!(rig.sync(), Vec::<String>::new());
+    }
+    assert_eq!(rig.delivered(), 2);
+    rig.settled(id, "Again");
+    assert_eq!(rig.here("Again"), 1);
+}
+
+/// A copy whose answer was lost (with UIDPLUS or without) and a message deleted here for good meanwhile:
+/// the copy doesn't come back down (#2657 review).
+#[test]
+fn a_message_deleted_for_good_while_its_copy_answer_was_lost_does_not_come_back() {
+    for uidplus in [false, true] {
+        let mut rig = Rig::with(uidplus);
+        let id = rig.send("Gone for good");
+        rig.imap.world().hang_up_after = Some("APPEND".into());
+        rig.sync();
+        assert_eq!(rig.copies_in("Sent", "Gone for good"), 1);
+        rig.s.run("mail.deletePermanently", &json!({"ids": [id]})).unwrap();
+        for _ in 0..3 {
+            rig.sync();
+        }
+        assert_eq!((rig.here("Gone for good"), rig.copies_in("", "Gone for good")), (0, 0));
+    }
+}
+
+/// ...nor for one moved to a folder on this computer meanwhile.
+#[test]
+fn a_message_moved_off_the_account_while_its_copy_answer_was_lost_does_not_come_back() {
+    for uidplus in [false, true] {
+        let mut rig = Rig::with(uidplus);
+        let id = rig.send("Taken home");
+        rig.imap.world().hang_up_after = Some("APPEND".into());
+        rig.sync();
+        assert_eq!(rig.copies_in("Sent", "Taken home"), 1);
+        let home = rig.s.mailbox.add_account(mailcraft_model::Account { name: "This computer".into(), ..Default::default() });
+        let local = rig.s.mailbox.folder_of_kind(home, FolderKind::Inbox).unwrap();
+        rig.s.run("mail.move", &json!({"id": id, "folder": local})).unwrap();
+        for _ in 0..3 {
+            rig.sync();
+        }
+        assert_eq!((rig.here("Taken home"), rig.copies_in("", "Taken home")), (0, 0));
+        assert_eq!(rig.message(id).folder, local);
     }
 }

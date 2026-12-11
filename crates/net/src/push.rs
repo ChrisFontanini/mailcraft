@@ -794,10 +794,12 @@ impl<'a> Push<'a> {
                 Err(e) => return stop(result, looked(), &e),
             };
             // The copy of a sent message may be there already, put there by a run whose answer was
-            // lost: when it can't be looked for, it isn't put there blind, and waits (#2657).
+            // lost: when it can't be looked for, it isn't put there blind, and waits, a few runs
+            // at most (#2657).
             let sent_copy = marker.is_some_and(|m| m.starts_with(mailcraft_model::sync::SENT_COPY_MARKER));
             if sent_copy && before.is_none() {
                 result.problem(looked());
+                result.deferred.push(message.id);
                 continue;
             }
             if let (Some((uid_validity, uids)), Some(marker)) = (&before, marker) {
@@ -877,6 +879,9 @@ impl<'a> Push<'a> {
                     result.placed.push(Placed { message: message.id, to_folder: *to_folder, uid, uid_validity, flags: given, original });
                 }
                 Err(e) => {
+                    // The copy of a sent message the server can't take just now waits for the next
+                    // run, a few runs at most (#2657).
+                    let passing = sent_copy && for_now(&e);
                     let e = NetError::from(e);
                     result.problem(because(
                         said!(
@@ -890,6 +895,10 @@ impl<'a> Push<'a> {
                         // The connection went while it was on its way: it may have got there all
                         // the same, and the next run looks for it there.
                         return false;
+                    }
+                    if passing {
+                        result.deferred.push(message.id);
+                        continue;
                     }
                     result.unplaced.push(message.id);
                 }
@@ -1376,4 +1385,13 @@ enum Removal {
     Unmarked(ProtoError),
     /// They are marked as deleted, and still there.
     Marked(ProtoError),
+}
+
+/// Whether the server refused something only for now, by the response codes that say so
+/// (RFC 5530: `UNAVAILABLE`, `INUSE`, `OVERQUOTA`, `LIMIT`): tried again later, it may be taken.
+fn for_now(e: &ProtoError) -> bool {
+    let ProtoError::Rejected(why) = e else { return false };
+    let why = why.to_string();
+    let code = why.trim_start().strip_prefix('[').and_then(|rest| rest.split([']', ' ']).next()).unwrap_or_default();
+    ["UNAVAILABLE", "INUSE", "OVERQUOTA", "LIMIT"].iter().any(|c| code.eq_ignore_ascii_case(c))
 }
