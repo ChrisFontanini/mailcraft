@@ -10368,7 +10368,7 @@ msgstr "オフラインで保持するメール:"
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
-msgstr "メールは送信トレイで待機中: 送信にはあなたの許可が必要です。ファイル › 情報 › もう一度確認"
+msgstr "メールは送信トレイで待機中: 送信にはあなたの許可が必要です。ファイル › 情報 › アクセス許可を求める"
 
 #. why a mail server couldn't be used
 #: crates/net/src/graph/mail/smtp_send.rs

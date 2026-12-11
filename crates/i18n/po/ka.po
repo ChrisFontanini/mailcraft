@@ -2442,7 +2442,7 @@ msgstr "მოითხოვეთ საერთო საფოსტო ყ
 #: crates/ui-egui/src/server_sync.rs
 #, fuzzy
 msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
-msgstr "ითხოვეთ ნებართვა ამ ანგარიშის ფოსტის Outlook.com-ის ფოსტის სერვერით გასაგზავნად: Microsoft-ის გვერდი ბრაუზერში გაიხსნება. მის გარეშე ფოსტა გამავალში ელოდება."
+msgstr "ითხოვეთ ნებართვა ამ ანგარიშის ფოსტის Outlook.com-ის ფოსტის სერვერით გასაგზავნად: Microsoft-ის გვერდი ბრაუზერში გაიხსნება. მის გარეშე ფოსტა «გასაგზავნებში» ელოდება."
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -10389,7 +10389,7 @@ msgstr "ოფლაინ შესანახი ფოსტა:"
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
-msgstr "ფოსტა გამავალში ელოდება: გაგზავნას თქვენი ნებართვა სჭირდება. ფაილი › ინფორმაცია › ხელახლა კითხვა"
+msgstr "ფოსტა «გასაგზავნებში» ელოდება: გაგზავნას თქვენი ნებართვა სჭირდება. ფაილი › ინფორმაცია › ხელახლა მოთხოვნა"
 
 #. why a mail server couldn't be used
 #: crates/net/src/graph/mail/smtp_send.rs
@@ -11261,7 +11261,7 @@ msgstr "Microsoft-მა ამ ანგარიშისთვის ფო�
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
-msgstr "Microsoft-მა MailCraft-ს არ მისცა ამ ანგარიშის ფოსტის გაგზავნის ნება: ის გამავალში ელოდება"
+msgstr "Microsoft-მა MailCraft-ს არ მისცა ამ ანგარიშის ფოსტის გაგზავნის ნება: ის «გასაგზავნებში» ელოდება"
 
 #. interface
 #: crates/ui-egui/src/server_sync.rs
@@ -23877,7 +23877,7 @@ msgid ""
 msgstr ""
 "{address}-ის ფოსტის გასაგზავნად MailCraft-ს სჭირდება თქვენი ნებართვა, რომ გაგზავნოს ის Outlook.com-ის ფოსტის სერვერით, რომლითაც Microsoft მას აწვდის. Microsoft-ის გვერდი ბრაუზერში გაიხსნება, რომ ერთხელ გკითხოთ.\n"
 "\n"
-"სანამ არ დაუშვებთ, თქვენი ფოსტა გამავალში ელოდება და არაფერი იგზავნება."
+"სანამ არ დაუშვებთ, თქვენი ფოსტა «გასაგზავნებში» ელოდება და არაფერი იგზავნება."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs

@@ -10388,7 +10388,7 @@ msgstr "E-mail a manter offline:"
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
-msgstr "O correio espera na Caixa de Saída: enviá-lo precisa da sua autorização. Ficheiro › Informações › Perguntar novamente"
+msgstr "O correio espera na Caixa de Saída: enviá-lo precisa da sua autorização. Ficheiro › Informações › Perguntar de novo"
 
 #. why a mail server couldn't be used
 #: crates/net/src/graph/mail/smtp_send.rs

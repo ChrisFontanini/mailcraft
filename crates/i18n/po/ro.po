@@ -2445,7 +2445,7 @@ msgstr "Cereți permisiunea de a citi și de a trimite din cutiile poștale part
 #: crates/ui-egui/src/server_sync.rs
 #, fuzzy
 msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
-msgstr "Cere permisiunea de a trimite e-mailul acestui cont prin serverul de e-mail Outlook.com: pagina Microsoft se deschide în browser. Fără ea, e-mailul așteaptă în Outbox."
+msgstr "Cere permisiunea de a trimite e-mailul acestui cont prin serverul de e-mail Outlook.com: pagina Microsoft se deschide în browser. Fără ea, e-mailul așteaptă în «Mesaje de trimis»."
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -10407,7 +10407,7 @@ msgstr "E-mail păstrat offline:"
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
-msgstr "E-mailul așteaptă în Outbox: trimiterea lui necesită permisiunea dvs. Fișier › Informații › Întreabă din nou"
+msgstr "E-mailul așteaptă în «Mesaje de trimis»: trimiterea lui necesită permisiunea dvs. Fișier › Informații › Întrebați din nou"
 
 #. why a mail server couldn't be used
 #: crates/net/src/graph/mail/smtp_send.rs
@@ -11281,7 +11281,7 @@ msgstr "Microsoft nu a returnat o autorizare validă pentru e-mail pentru acest 
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
-msgstr "Microsoft nu a permis MailCraft să trimită e-mailul acestui cont: așteaptă în Outbox"
+msgstr "Microsoft nu a permis MailCraft să trimită e-mailul acestui cont: așteaptă în «Mesaje de trimis»"
 
 #. interface
 #: crates/ui-egui/src/server_sync.rs
@@ -23927,7 +23927,7 @@ msgid ""
 msgstr ""
 "Pentru a trimite e-mailul lui {address}, MailCraft are nevoie de permisiunea dvs. de a-l trimite prin serverul de e-mail Outlook.com, felul în care Microsoft îl livrează. Pagina Microsoft se deschide în browser pentru a vă întreba, o dată.\n"
 "\n"
-"Până când permiteți, e-mailul dvs. așteaptă în Outbox și nimic din el nu este trimis."
+"Până când permiteți, e-mailul dvs. așteaptă în «Mesaje de trimis» și nimic din el nu este trimis."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs

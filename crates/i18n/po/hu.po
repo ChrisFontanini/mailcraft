@@ -2441,7 +2441,7 @@ msgstr "Engedély kérése a megosztott postafiókok olvasásához és az azokb�
 #: crates/ui-egui/src/server_sync.rs
 #, fuzzy
 msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
-msgstr "Engedély kérése a fiók leveleinek az Outlook.com levelezőkiszolgálóján át történő küldéséhez: a Microsoft oldala megnyílik a böngészőben. Enélkül a levél a Postázandó mappában vár."
+msgstr "Engedély kérése a fiók leveleinek az Outlook.com levelezőkiszolgálóján át történő küldéséhez: a Microsoft oldala megnyílik a böngészőben. Enélkül a levél a Postázandó üzenetek mappában vár."
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -10370,7 +10370,7 @@ msgstr "Kapcsolat nélkül elérhető levelek:"
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
-msgstr "A levél a Postázandó mappában vár: küldéséhez az Ön engedélye kell. Fájl › Információ › Kérdezze újra"
+msgstr "A levél a Postázandó üzenetek mappában vár: küldéséhez az Ön engedélye kell. Fájl › Információ › Újbóli engedélykérés"
 
 #. why a mail server couldn't be used
 #: crates/net/src/graph/mail/smtp_send.rs
@@ -11242,7 +11242,7 @@ msgstr "A Microsoft nem adott vissza érvényes levelezési jogosultságot ehhez
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
-msgstr "A Microsoft nem engedte, hogy a MailCraft elküldje a fiók leveleit: a Postázandó mappában várnak"
+msgstr "A Microsoft nem engedte, hogy a MailCraft elküldje a fiók leveleit: a Postázandó üzenetek mappában várnak"
 
 #. interface
 #: crates/ui-egui/src/server_sync.rs
@@ -23843,7 +23843,7 @@ msgid ""
 msgstr ""
 "{address} leveleinek küldéséhez a MailCraftnak engedély kell, hogy az Outlook.com levelezőkiszolgálóján át küldje őket, így kézbesíti őket a Microsoft. A Microsoft oldala megnyílik a böngészőben, és egyszer megkérdezi.\n"
 "\n"
-"Amíg nem engedélyezi, a levelei a Postázandó mappában várnak, és semmi sem megy el belőlük."
+"Amíg nem engedélyezi, a levelei a Postázandó üzenetek mappában várnak, és semmi sem megy el belőlük."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs

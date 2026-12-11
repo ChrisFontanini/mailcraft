@@ -2452,7 +2452,7 @@ msgstr "Prosite za dovoljenje za branje in pošiljanje iz nabiralnikov v skupni 
 #: crates/ui-egui/src/server_sync.rs
 #, fuzzy
 msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
-msgstr "Zaprosi za dovoljenje za pošiljanje pošte tega računa prek poštnega strežnika Outlook.com: Microsoftova stran se odpre v brskalniku. Brez njega pošta čaka v Pošiljanju."
+msgstr "Zaprosi za dovoljenje za pošiljanje pošte tega računa prek poštnega strežnika Outlook.com: Microsoftova stran se odpre v brskalniku. Brez njega pošta čaka v mapi Odpošlji."
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -10434,7 +10434,7 @@ msgstr "Pošta za hranjenje brez povezave:"
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
-msgstr "Pošta čaka v Pošiljanju: za pošiljanje je potrebno vaše dovoljenje. Datoteka › Informacije › Vprašaj znova"
+msgstr "Pošta čaka v mapi Odpošlji: za pošiljanje je potrebno vaše dovoljenje. Datoteka › Informacije › Vprašaj znova"
 
 #. why a mail server couldn't be used
 #: crates/net/src/graph/mail/smtp_send.rs
@@ -11310,7 +11310,7 @@ msgstr "Microsoft za ta račun ni vrnil veljavnega pooblastila za pošto"
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
-msgstr "Microsoft ni dovolil, da MailCraft pošlje pošto tega računa: čaka v Pošiljanju"
+msgstr "Microsoft ni dovolil, da MailCraft pošlje pošto tega računa: čaka v mapi Odpošlji"
 
 #. interface
 #: crates/ui-egui/src/server_sync.rs
@@ -23986,7 +23986,7 @@ msgid ""
 msgstr ""
 "Za pošiljanje pošte {address} potrebuje MailCraft vaše dovoljenje, da jo pošlje prek poštnega strežnika Outlook.com, prek katerega jo Microsoft dostavi. Microsoftova stran se odpre v brskalniku in vas enkrat vpraša.\n"
 "\n"
-"Dokler tega ne dovolite, vaša pošta čaka v Pošiljanju in nič od nje ni poslano."
+"Dokler tega ne dovolite, vaša pošta čaka v mapi Odpošlji in nič od nje ni poslano."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs

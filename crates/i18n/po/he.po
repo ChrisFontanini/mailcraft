@@ -2441,7 +2441,7 @@ msgstr "בקשת הרשאה לקרוא תיבות דואר משותפות ולש
 #: crates/ui-egui/src/server_sync.rs
 #, fuzzy
 msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
-msgstr "בקשת הרשאה לשלוח את הדואר של חשבון זה דרך שרת הדואר של Outlook.com: הדף של Microsoft נפתח בדפדפן. בלעדיה הדואר ממתין בתיבת הדואר היוצא."
+msgstr "בקשת הרשאה לשלוח את הדואר של חשבון זה דרך שרת הדואר של Outlook.com: הדף של Microsoft נפתח בדפדפן. בלעדיה הדואר ממתין ב'דואר יוצא'."
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -10389,7 +10389,7 @@ msgstr "דואר לשמירה במצב לא מקוון:"
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
-msgstr "הדואר ממתין בתיבת הדואר היוצא: שליחתו דורשת את הרשאתך. קובץ › מידע › לשאול שוב"
+msgstr "הדואר ממתין ב'דואר יוצא': שליחתו דורשת את הרשאתך. קובץ › מידע › שאל שוב"
 
 #. why a mail server couldn't be used
 #: crates/net/src/graph/mail/smtp_send.rs
@@ -11261,7 +11261,7 @@ msgstr "Microsoft לא החזירה הרשאת דואר תקפה לחשבון ז
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
-msgstr "Microsoft לא אפשרה ל-MailCraft לשלוח את הדואר של חשבון זה: הוא ממתין בתיבת הדואר היוצא"
+msgstr "Microsoft לא אפשרה ל-MailCraft לשלוח את הדואר של חשבון זה: הוא ממתין ב'דואר יוצא'"
 
 #. interface
 #: crates/ui-egui/src/server_sync.rs
@@ -23879,7 +23879,7 @@ msgid ""
 msgstr ""
 "כדי לשלוח את הדואר של {address}, MailCraft זקוק להרשאתך לשלוח אותו דרך שרת הדואר של Outlook.com, שבו Microsoft מוסרת אותו. הדף של Microsoft נפתח בדפדפן כדי לשאול אותך, פעם אחת.\n"
 "\n"
-"עד שתאשר, הדואר שלך ממתין בתיבת הדואר היוצא ושום דבר ממנו לא נשלח."
+"עד שתאשר, הדואר שלך ממתין ב'דואר יוצא' ושום דבר ממנו לא נשלח."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs
