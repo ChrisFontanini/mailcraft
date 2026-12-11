@@ -2438,6 +2438,12 @@ msgid "Ask for permission to read and send from shared mailboxes and to read the
 msgstr "Engedély kérése a megosztott postafiókok olvasásához és az azokból való küldéshez, valamint az Önnel megosztott naptárak olvasásához: a Microsoft oldala megnyílik a böngészőben. Enélkül semmi sem olvasható vagy küldhető belőlük."
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
+msgstr "Engedély kérése a fiók leveleinek az Outlook.com levelezőkiszolgálóján át történő küldéséhez: a Microsoft oldala megnyílik a böngészőben. Enélkül a levél a Postázandó mappában vár."
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 #, fuzzy
 msgid "Ask for these messages again at the next Send / Receive. The mail on the server is untouched, and nothing is lost if they fail again."
@@ -10354,6 +10360,12 @@ msgstr "Levelek, hogy ne kapcsoljanak ki"
 msgid "Mail to keep offline:"
 msgstr "Kapcsolat nélkül elérhető levelek:"
 
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
+msgstr "A levél a Postázandó mappában vár: küldéséhez az Ön engedélye kell. Fájl › Információ › Kérdezze újra"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -11201,6 +11213,12 @@ msgstr "Microsoft alkalmazásazonosító"
 #, fuzzy
 msgid "Microsoft did not return valid mail authorization for this account"
 msgstr "A Microsoft nem adott vissza érvényes levelezési jogosultságot ehhez a fiókhoz"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
+msgstr "A Microsoft nem engedte, hogy a MailCraft elküldje a fiók leveleit: a Postázandó mappában várnak"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt
@@ -17285,6 +17303,12 @@ msgstr "Küldés később…"
 msgid "Send Local Tasks to To Do"
 msgstr "Küldje el a helyi feladatokat"
 
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Send Mail"
+msgstr "Levél küldése"
+
 #. ribbon
 #: crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -17658,6 +17682,18 @@ msgstr "Küldés megosztott postafiókból"
 #, fuzzy
 msgid "Sending in {n} s"
 msgstr "Küldés {n} mp múlva"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Sending mail: asking for your permission…"
+msgstr "Levélküldés: engedélykérés…"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Sending mail: waiting for your permission"
+msgstr "Levélküldés: várakozás az engedélyére"
 
 #. interface
 #: crates/ui-egui/src/report_problem.rs
@@ -21460,6 +21496,12 @@ msgid "The same page asks to read and send from the shared mailboxes you have ac
 msgstr "Ugyanez az oldal kéri a hozzáférhető megosztott postafiókok olvasását és az azokból való küldést, valamint az Önnel megosztott naptárak olvasását, hogy a MailCraftnak ne kelljen újra kérdeznie."
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "The same page asks to send your mail through Outlook.com's mail server, which is the way Microsoft delivers it."
+msgstr "Ugyanez az oldal engedélyt kér a levelei Outlook.com levelezőkiszolgálóján át történő küldésére, így kézbesíti őket a Microsoft."
+
+#. interface
 #: crates/ui-egui/src/account_setup/exchange.rs
 #, fuzzy
 msgid "The search for your Exchange server asks to start again with an address in another domain, {host}."
@@ -23760,6 +23802,18 @@ msgstr ""
 "A(z) {address} címmel megnyitott megosztott postafiókok olvasásához és az azokból való küldéshez, valamint az Önnel megosztott naptárak megjelenítéséhez a MailCraftnak szüksége van az Ön engedélyére. A Microsoft oldala megnyílik a böngészőben, és egyszer rákérdez mindenre, amit a MailCraft használ, és Ön még nem engedélyezett.\n"
 "\n"
 "Amíg nem engedélyezi, semmi sem olvasható ezekből a postafiókokból és naptárakból, a megosztott postafiókból küldendő levelek és értekezlet-válaszok ezen a számítógépen várnak, és semmi sem megy el helyettük az Ön saját címéről."
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid ""
+"To send the mail of {address}, MailCraft needs your permission to send it through Outlook.com's mail server, which is the way Microsoft delivers it. Microsoft's page opens in your browser to ask you, once.\n"
+"\n"
+"Until you allow it, your mail waits in the Outbox and nothing of it is sent."
+msgstr ""
+"{address} leveleinek küldéséhez a MailCraftnak engedély kell, hogy az Outlook.com levelezőkiszolgálóján át küldje őket, így kézbesíti őket a Microsoft. A Microsoft oldala megnyílik a böngészőben, és egyszer megkérdezi.\n"
+"\n"
+"Amíg nem engedélyezi, a levelei a Postázandó mappában várnak, és semmi sem megy el belőlük."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs
@@ -27539,6 +27593,12 @@ msgstr "minden"
 #, fuzzy
 msgid "on"
 msgstr "A következő rész tartalmából:"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs crates/net/src/oauth.rs
+#, fuzzy
+msgid "only a Microsoft sign-in sends this way"
+msgstr "csak Microsoft-bejelentkezés küld így"
 
 #. what a command says
 #: crates/engine/src/cmd/compose.rs

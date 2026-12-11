@@ -2368,6 +2368,12 @@ msgid "Ask for permission to read and send from shared mailboxes and to read the
 msgstr "Toestemming vragen om gedeelde postvakken te lezen en eruit te verzenden en de met u gedeelde agenda's te lezen: de pagina van Microsoft wordt in uw browser geopend. Zonder deze toestemming wordt er niets van gelezen of verzonden."
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
+msgstr "Toestemming vragen om de mail van dit account via de mailserver van Outlook.com te verzenden: de pagina van Microsoft opent in uw browser. Zonder toestemming wacht mail in het Postvak UIT."
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 #, fuzzy
 msgid "Ask for these messages again at the next Send / Receive. The mail on the server is untouched, and nothing is lost if they fail again."
@@ -10043,6 +10049,12 @@ msgstr "E-mail om offline te bewaren"
 msgid "Mail to keep offline:"
 msgstr "E-mail om offline te bewaren:"
 
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
+msgstr "Mail wacht in het Postvak UIT: verzenden vraagt uw toestemming. Bestand › Info › Opnieuw vragen"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -10865,6 +10877,12 @@ msgstr "Toepassings-id van Microsoft"
 #, fuzzy
 msgid "Microsoft did not return valid mail authorization for this account"
 msgstr "Microsoft heeft geen geldige e-mailautorisatie voor dit account teruggegeven"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
+msgstr "Microsoft heeft MailCraft niet toegestaan de mail van dit account te verzenden: die wacht in het Postvak UIT"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt
@@ -16778,6 +16796,12 @@ msgstr "Later verzenden…"
 msgid "Send Local Tasks to To Do"
 msgstr "Lokale taken naar To Do verzenden"
 
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Send Mail"
+msgstr "Mail verzenden"
+
 #. ribbon
 #: crates/ui-egui/src/ribbon.rs
 msgid ""
@@ -17145,6 +17169,18 @@ msgstr "Verzenden vanuit een gedeelde postbus"
 #, fuzzy
 msgid "Sending in {n} s"
 msgstr "Verzenden over {n} s"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Sending mail: asking for your permission…"
+msgstr "Mail verzenden: uw toestemming wordt gevraagd…"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Sending mail: waiting for your permission"
+msgstr "Mail verzenden: wacht op uw toestemming"
 
 #. interface
 #: crates/ui-egui/src/report_problem.rs
@@ -20895,6 +20931,12 @@ msgid "The same page asks to read and send from the shared mailboxes you have ac
 msgstr "Dezelfde pagina vraagt om de gedeelde postvakken waartoe u toegang hebt te lezen en eruit te verzenden en de met u gedeelde agenda's te lezen, zodat MailCraft het niet opnieuw hoeft te vragen."
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "The same page asks to send your mail through Outlook.com's mail server, which is the way Microsoft delivers it."
+msgstr "Dezelfde pagina vraagt om uw mail via de mailserver van Outlook.com te verzenden, de manier waarop Microsoft hem bezorgt."
+
+#. interface
 #: crates/ui-egui/src/account_setup/exchange.rs
 #, fuzzy
 msgid "The search for your Exchange server asks to start again with an address in another domain, {host}."
@@ -23182,6 +23224,18 @@ msgstr ""
 "Om de gedeelde postvakken die u met {address} opent te lezen en eruit te verzenden, en om de met u gedeelde agenda's te tonen, heeft MailCraft uw toestemming nodig. De pagina van Microsoft wordt in uw browser geopend om u één keer te vragen naar alles wat MailCraft gebruikt en wat u nog niet hebt toegestaan.\n"
 "\n"
 "Totdat u het toestaat, wordt er niets van die postvakken en agenda's gelezen, wachten e-mail en antwoorden op vergaderingen uit een gedeeld postvak op deze computer, en wordt er in hun plaats niets vanaf uw eigen adres verzonden."
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid ""
+"To send the mail of {address}, MailCraft needs your permission to send it through Outlook.com's mail server, which is the way Microsoft delivers it. Microsoft's page opens in your browser to ask you, once.\n"
+"\n"
+"Until you allow it, your mail waits in the Outbox and nothing of it is sent."
+msgstr ""
+"Om de mail van {address} te verzenden, heeft MailCraft uw toestemming nodig om die via de mailserver van Outlook.com te verzenden, de manier waarop Microsoft hem bezorgt. De pagina van Microsoft opent in uw browser om het u één keer te vragen.\n"
+"\n"
+"Tot u het toestaat, wacht uw mail in het Postvak UIT en wordt er niets van verzonden."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs
@@ -26921,6 +26975,12 @@ msgstr "van elke"
 #, fuzzy
 msgid "on"
 msgstr "op"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs crates/net/src/oauth.rs
+#, fuzzy
+msgid "only a Microsoft sign-in sends this way"
+msgstr "alleen een Microsoft-aanmelding verzendt op deze manier"
 
 #. what a command says
 #: crates/engine/src/cmd/compose.rs

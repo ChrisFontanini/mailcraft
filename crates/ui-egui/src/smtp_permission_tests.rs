@@ -1,0 +1,131 @@
+// SPDX-FileCopyrightText: MailCraft contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! A personal Microsoft account's mail waits for the owner's permission to go over SMTP (#2603):
+//! the run says so, the one question for an older sign-in is put once and says sending, File ›
+//! Info has the line with Ask again, and after the yes the account's Send/Receive runs. The host is
+//! a fake; every address is invented.
+
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+
+use mailcraft_engine::Session;
+use mailcraft_model::sync::{GraphMailResult, Tokens};
+use mailcraft_model::{Directory, Id, OAuth, OAuthProvider};
+use serde_json::json;
+
+use crate::dialogs::Dialog;
+use crate::{GraphRequest, GraphResult, MailApp, Services};
+
+const OWNER: &str = "noor@example.org";
+
+/// The runs the fake host was asked for, and whether each was told to send over SMTP.
+type Runs = Arc<Mutex<Vec<(Id, bool)>>>;
+
+/// A window with one personal Microsoft account signed in this session, whose every run finds its
+/// sign-in doesn't cover sending over SMTP while `consent` says so.
+fn window() -> (MailApp, Id, Runs, Arc<Mutex<bool>>) {
+    let mut app = MailApp::new(Session::empty(), Services::default());
+    app.autosave = false;
+    app.session.driver.set_auto_sync(false);
+    let owner = app.execute("account.add", json!({"email": OWNER, "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
+    app.session.mailbox.account_mut(owner).unwrap().oauth =
+        Some(OAuth { provider: OAuthProvider::Microsoft, directory: Directory::Personal, ..Default::default() });
+    app.tokens
+        .insert(owner, Tokens { access: "own".into(), refresh: "ref-1".into(), expires_at: mailcraft_time::now() + 3_600, ..Default::default() });
+    let runs: Runs = Default::default();
+    let consent = Arc::new(Mutex::new(true));
+    let (note, needed) = (runs.clone(), consent.clone());
+    app.services.graph = Some(Box::new(move |req: GraphRequest| {
+        let mail = req.mail.clone().unwrap_or_default();
+        note.lock().unwrap().push((req.account.id, mail.send_by_smtp));
+        let (tx, rx) = mpsc::channel();
+        if let Some(pieces) = req.mail_pieces.clone() {
+            let _ = pieces.send(GraphMailResult { account: req.account.id, email: req.account.email.clone(), ..Default::default() });
+        }
+        let smtp_consent_needed = *needed.lock().unwrap();
+        tx.send(GraphResult { account: req.account.id, smtp_consent_needed, ..Default::default() }).unwrap();
+        rx
+    }));
+    app.services.sync = Some(Box::new(|_req: mailcraft_model::sync::SyncRequest| mpsc::channel().1));
+    (app, owner, runs, consent)
+}
+
+fn drive(app: &mut MailApp) {
+    for _ in 0..200 {
+        app.poll_graph();
+        if app.graph_rx.is_none() && !app.session.sync_progress.running() {
+            break;
+        }
+    }
+}
+
+fn question(app: &MailApp) -> Option<(String, String)> {
+    match &app.dialog {
+        Some(Dialog::Confirm { command, ask, .. }) if command == "ui.allowSync" => Some((ask.title.clone(), ask.text.clone())),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_run_that_finds_sending_needs_permission_asks_once_and_says_so_after() {
+    let (mut app, owner, runs, _) = window();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    assert_eq!(runs.lock().unwrap().first(), Some(&(owner, true)), "the run is told to send over SMTP");
+    // The one question, about sending alone.
+    let (title, text) = question(&app).expect("the owner is asked");
+    assert_eq!(title, "Send Mail");
+    assert!(text.contains(OWNER) && text.contains("Outlook.com's mail server") && text.contains("waits in the Outbox"), "{text}");
+    // File › Info: asking.
+    let (_, details, _) = app.sync_line(owner).expect("a line");
+    assert!(details.contains("Sending mail: asking"), "{details}");
+    // It goes away unanswered: not put again by itself; the status line says the mail waits.
+    app.dialog = None;
+    app.sync_ask_tick();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    assert!(question(&app).is_none(), "asked once");
+    assert!(app.session.sync_status.contains("sending it needs your permission"), "{}", app.session.sync_status);
+    let (_, details, again) = app.sync_line(owner).expect("a line");
+    assert!(details.contains("Sending mail: waiting for your permission") && again, "{details}");
+}
+
+#[test]
+fn after_the_yes_the_accounts_send_receive_runs() {
+    let (mut app, owner, runs, consent) = window();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    assert!(app.smtp_send_waiting(owner));
+    // The page came back with sending given.
+    *consent.lock().unwrap() = false;
+    app.dialog = None;
+    let before = runs.lock().unwrap().len();
+    assert!(app.smtp_send_answered(owner, true).is_none());
+    drive(&mut app);
+    assert!(runs.lock().unwrap().len() > before, "Send/Receive ran again");
+    assert!(!app.smtp_send_waiting(owner));
+    assert!(app.sync_line(owner).is_none_or(|(_, details, _)| !details.contains("Sending mail")));
+}
+
+#[test]
+fn a_page_that_came_back_without_sending_leaves_the_mail_waiting() {
+    let (mut app, owner, _, _) = window();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    app.dialog = None;
+    let said = app.smtp_send_answered(owner, false).expect("said");
+    assert!(said.contains("waits in the Outbox"), "{said}");
+    assert!(app.smtp_send_waiting(owner));
+}
+
+#[test]
+fn a_work_account_is_never_asked_about_sending() {
+    let (mut app, owner, runs, _) = window();
+    app.session.mailbox.account_mut(owner).unwrap().oauth =
+        Some(OAuth { provider: OAuthProvider::Microsoft, directory: Directory::Organisation, ..Default::default() });
+    // (Its host never says so; were it to, the request says it doesn't send over SMTP.)
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    assert_eq!(runs.lock().unwrap().first(), Some(&(owner, false)));
+    assert!(question(&app).is_none() && !app.smtp_send_waiting(owner));
+}

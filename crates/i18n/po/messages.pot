@@ -2026,6 +2026,11 @@ msgid "Ask for permission to read and send from shared mailboxes and to read the
 msgstr ""
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 msgid "Ask for these messages again at the next Send / Receive. The mail on the server is untouched, and nothing is lost if they fail again."
 msgstr ""
@@ -8604,6 +8609,11 @@ msgstr ""
 msgid "Mail to keep offline:"
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
+msgstr ""
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 msgid "Mail, accounts and sign-ins on this phone"
@@ -9304,6 +9314,11 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/server_search.rs
 msgid "Microsoft did not return valid mail authorization for this account"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
 msgstr ""
 
 #. android
@@ -14345,6 +14360,11 @@ msgstr ""
 msgid "Send Local Tasks to To Do"
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+msgid "Send Mail"
+msgstr ""
+
 #. ribbon
 #: crates/ui-egui/src/ribbon.rs
 msgid ""
@@ -14654,6 +14674,16 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/send_later.rs
 msgid "Sending in {n} s"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+msgid "Sending mail: asking for your permission…"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+msgid "Sending mail: waiting for your permission"
 msgstr ""
 
 #. interface
@@ -17815,6 +17845,11 @@ msgid "The same page asks to read and send from the shared mailboxes you have ac
 msgstr ""
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+msgid "The same page asks to send your mail through Outlook.com's mail server, which is the way Microsoft delivers it."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/account_setup/exchange.rs
 msgid "The search for your Exchange server asks to start again with an address in another domain, {host}."
 msgstr ""
@@ -19723,6 +19758,14 @@ msgid ""
 "To read and send from the shared mailboxes you open with {address}, and to show the calendars shared with you, MailCraft needs your permission. Microsoft's page opens in your browser to ask you, once, for everything MailCraft uses that you haven't allowed yet.\n"
 "\n"
 "Until you allow it, nothing of those mailboxes and calendars is read, mail and meeting answers from a shared mailbox wait on this computer, and nothing is sent from your own address in their place."
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+msgid ""
+"To send the mail of {address}, MailCraft needs your permission to send it through Outlook.com's mail server, which is the way Microsoft delivers it. Microsoft's page opens in your browser to ask you, once.\n"
+"\n"
+"Until you allow it, your mail waits in the Outbox and nothing of it is sent."
 msgstr ""
 
 #. interface
@@ -22875,6 +22918,11 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/forms.rs
 msgid "on"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs crates/net/src/oauth.rs
+msgid "only a Microsoft sign-in sends this way"
 msgstr ""
 
 #. what a command says

@@ -2441,6 +2441,12 @@ msgid "Ask for permission to read and send from shared mailboxes and to read the
 msgstr "Paylaşılan posta kutularından okumak ve göndermek, ayrıca sizinle paylaşılan takvimleri okumak için izin isteyin: Tarayıcınızda Microsoft sayfası açılır. İzin verilmezse bunların hiçbiri okunmaz veya gönderilmez."
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
+msgstr "Bu hesabın postasını Outlook.com'un posta sunucusu üzerinden göndermek için izin iste: Microsoft'un sayfası tarayıcınızda açılır. İzin olmadan posta Giden Kutusu'nda bekler."
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 #, fuzzy
 msgid "Ask for these messages again at the next Send / Receive. The mail on the server is untouched, and nothing is lost if they fail again."
@@ -10376,6 +10382,12 @@ msgstr "Çevrimdışı tutulacak postalar"
 msgid "Mail to keep offline:"
 msgstr "Çevrimdışı tutulacak postalar:"
 
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
+msgstr "Posta Giden Kutusu'nda bekliyor: göndermek için izniniz gerekiyor. Dosya › Bilgi › Yeniden sor"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -11223,6 +11235,12 @@ msgstr "Microsoft uygulama kimliği"
 #, fuzzy
 msgid "Microsoft did not return valid mail authorization for this account"
 msgstr "Microsoft bu hesap için geçerli bir posta yetkilendirmesi döndürmedi"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
+msgstr "Microsoft, MailCraft'ın bu hesabın postasını göndermesine izin vermedi: Giden Kutusu'nda bekliyor"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt
@@ -17318,6 +17336,12 @@ msgstr "Daha Sonra Gönder…"
 msgid "Send Local Tasks to To Do"
 msgstr "Yerel Görevleri To Do'ya Gönder"
 
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Send Mail"
+msgstr "Posta Gönder"
+
 #. ribbon
 #: crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -17693,6 +17717,18 @@ msgstr "Paylaşılan posta kutusundan gönderme"
 #, fuzzy
 msgid "Sending in {n} s"
 msgstr "{n} sn içinde gönderiliyor"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Sending mail: asking for your permission…"
+msgstr "Posta gönderiliyor: izniniz isteniyor…"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Sending mail: waiting for your permission"
+msgstr "Posta gönderiliyor: izniniz bekleniyor"
 
 #. interface
 #: crates/ui-egui/src/report_problem.rs
@@ -21497,6 +21533,12 @@ msgid "The same page asks to read and send from the shared mailboxes you have ac
 msgstr "Aynı sayfa, MailCraft'ın tekrar sormak zorunda kalmaması için erişiminiz olan paylaşılan posta kutularından okuma ve gönderme ile sizinle paylaşılan takvimleri okuma izni ister."
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "The same page asks to send your mail through Outlook.com's mail server, which is the way Microsoft delivers it."
+msgstr "Aynı sayfa postanızı, Microsoft'un teslim ettiği yol olan Outlook.com'un posta sunucusu üzerinden göndermek için izin ister."
+
+#. interface
 #: crates/ui-egui/src/account_setup/exchange.rs
 #, fuzzy
 msgid "The search for your Exchange server asks to start again with an address in another domain, {host}."
@@ -23799,6 +23841,18 @@ msgstr ""
 "{address} ile açtığınız paylaşılan posta kutularından ileti okuyup göndermek ve sizinle paylaşılan takvimleri göstermek için MailCraft'ın izninize ihtiyacı var. MailCraft'ın kullandığı ve henüz izin vermediğiniz her şey için izninizi bir kez sormak üzere tarayıcınızda Microsoft sayfası açılır.\n"
 "\n"
 "Siz izin verene kadar bu posta kutularından ve takvimlerden hiçbir şey okunmaz, paylaşılan bir posta kutusundan gelen posta ve toplantı yanıtları bu bilgisayarda bekler ve bunların yerine kendi adresinizden hiçbir şey gönderilmez."
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid ""
+"To send the mail of {address}, MailCraft needs your permission to send it through Outlook.com's mail server, which is the way Microsoft delivers it. Microsoft's page opens in your browser to ask you, once.\n"
+"\n"
+"Until you allow it, your mail waits in the Outbox and nothing of it is sent."
+msgstr ""
+"{address} postasını göndermek için MailCraft'ın, onu Microsoft'un teslim ettiği yol olan Outlook.com'un posta sunucusu üzerinden göndermek için izninize ihtiyacı var. Microsoft'un sayfası size bir kez sormak için tarayıcınızda açılır.\n"
+"\n"
+"İzin verene kadar postanız Giden Kutusu'nda bekler ve hiçbir parçası gönderilmez."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs
@@ -27580,6 +27634,12 @@ msgstr "her"
 #, fuzzy
 msgid "on"
 msgstr "açık"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs crates/net/src/oauth.rs
+#, fuzzy
+msgid "only a Microsoft sign-in sends this way"
+msgstr "yalnızca bir Microsoft oturumu bu yolla gönderir"
 
 #. what a command says
 #: crates/engine/src/cmd/compose.rs

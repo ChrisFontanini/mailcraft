@@ -2442,6 +2442,12 @@ msgid "Ask for permission to read and send from shared mailboxes and to read the
 msgstr "Cereți permisiunea de a citi și de a trimite din cutiile poștale partajate și de a citi calendarele partajate cu dvs.: pagina Microsoft se deschide în browser. Fără ea, nimic din acestea nu este citit sau trimis."
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Ask for permission to send this account's mail through Outlook.com's mail server: Microsoft's page opens in your browser. Without it, mail waits in the Outbox."
+msgstr "Cere permisiunea de a trimite e-mailul acestui cont prin serverul de e-mail Outlook.com: pagina Microsoft se deschide în browser. Fără ea, e-mailul așteaptă în Outbox."
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 #, fuzzy
 msgid "Ask for these messages again at the next Send / Receive. The mail on the server is untouched, and nothing is lost if they fail again."
@@ -10391,6 +10397,12 @@ msgstr "E-mail păstrat offline"
 msgid "Mail to keep offline:"
 msgstr "E-mail păstrat offline:"
 
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
+msgstr "E-mailul așteaptă în Outbox: trimiterea lui necesită permisiunea dvs. Fișier › Informații › Întreabă din nou"
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt
 #, fuzzy
@@ -11240,6 +11252,12 @@ msgstr "ID aplicație Microsoft"
 #, fuzzy
 msgid "Microsoft did not return valid mail authorization for this account"
 msgstr "Microsoft nu a returnat o autorizare validă pentru e-mail pentru acest cont"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Microsoft didn't allow MailCraft to send this account's mail: it waits in the Outbox"
+msgstr "Microsoft nu a permis MailCraft să trimită e-mailul acestui cont: așteaptă în Outbox"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Accounts.kt
@@ -17340,6 +17358,12 @@ msgstr "Trimite mai târziu…"
 msgid "Send Local Tasks to To Do"
 msgstr "Trimitere sarcini locale în To Do"
 
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Send Mail"
+msgstr "Trimite e-mail"
+
 #. ribbon
 #: crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -17716,6 +17740,18 @@ msgstr "Trimitere dintr-o cutie poștală partajată"
 #, fuzzy
 msgid "Sending in {n} s"
 msgstr "Se trimite în {n} s"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Sending mail: asking for your permission…"
+msgstr "Trimitere e-mail: se cere permisiunea dvs.…"
+
+#. interface
+#: crates/ui-egui/src/smtp_permission.rs
+#, fuzzy
+msgid "Sending mail: waiting for your permission"
+msgstr "Trimitere e-mail: se așteaptă permisiunea dvs."
 
 #. interface
 #: crates/ui-egui/src/report_problem.rs
@@ -21525,6 +21561,12 @@ msgid "The same page asks to read and send from the shared mailboxes you have ac
 msgstr "Aceeași pagină cere să citească și să trimită din cutiile poștale partajate la care aveți acces și să citească calendarele partajate cu dvs., ca MailCraft să nu mai fie nevoit să întrebe din nou."
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "The same page asks to send your mail through Outlook.com's mail server, which is the way Microsoft delivers it."
+msgstr "Aceeași pagină cere să vă trimită e-mailul prin serverul de e-mail Outlook.com, felul în care Microsoft îl livrează."
+
+#. interface
 #: crates/ui-egui/src/account_setup/exchange.rs
 #, fuzzy
 msgid "The search for your Exchange server asks to start again with an address in another domain, {host}."
@@ -23844,6 +23886,18 @@ msgstr ""
 "Pentru a citi și a trimite din cutiile poștale partajate pe care le deschizi cu {address} și pentru a afișa calendarele partajate cu tine, MailCraft are nevoie de permisiunea ta. Pagina Microsoft se deschide în browser ca să te întrebe, o singură dată, despre tot ce folosește MailCraft și nu ai permis încă.\n"
 "\n"
 "Până nu permiți, nimic din acele cutii poștale și calendare nu este citit, mesajele și răspunsurile la întâlniri dintr-o cutie poștală partajată așteaptă pe acest computer și nimic nu este trimis în locul lor de la propria ta adresă."
+
+#. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid ""
+"To send the mail of {address}, MailCraft needs your permission to send it through Outlook.com's mail server, which is the way Microsoft delivers it. Microsoft's page opens in your browser to ask you, once.\n"
+"\n"
+"Until you allow it, your mail waits in the Outbox and nothing of it is sent."
+msgstr ""
+"Pentru a trimite e-mailul lui {address}, MailCraft are nevoie de permisiunea dvs. de a-l trimite prin serverul de e-mail Outlook.com, felul în care Microsoft îl livrează. Pagina Microsoft se deschide în browser pentru a vă întreba, o dată.\n"
+"\n"
+"Până când permiteți, e-mailul dvs. așteaptă în Outbox și nimic din el nu este trimis."
 
 #. interface
 #: crates/ui-egui/src/account_setup/oauth_settings.rs
@@ -27635,6 +27689,12 @@ msgstr "la fiecare"
 #, fuzzy
 msgid "on"
 msgstr "pe"
+
+#. why a mail server couldn't be used
+#: crates/net/src/graph/mail/smtp_send.rs crates/net/src/oauth.rs
+#, fuzzy
+msgid "only a Microsoft sign-in sends this way"
+msgstr "doar o conectare Microsoft trimite astfel"
 
 #. what a command says
 #: crates/engine/src/cmd/compose.rs
