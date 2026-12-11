@@ -4784,7 +4784,7 @@ msgid "Couldn't find out whether a new version is out: {why}."
 msgstr "Nu s-a putut afla dacă a apărut o versiune nouă: {why}."
 
 #. why a mail server couldn't be used
-#: crates/net/src/sync.rs
+#: crates/net/src/push.rs crates/net/src/sync.rs
 #, fuzzy
 msgid "Couldn't keep a copy of \"{subject}\" on the server: {error}"
 msgstr "Nu s-a putut păstra pe server o copie a „{subject}”: {error}"
@@ -28904,6 +28904,12 @@ msgstr "arhiva online are modificări care nu au ajuns încă la server: mai în
 #, fuzzy
 msgid "the original is too large to edit as text"
 msgstr "originalul este prea mare pentru a fi editat ca text"
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
+msgid "the original signed bytes are missing"
+msgstr "lipsesc octeții originali semnați"
 
 #. what a command says
 #: crates/model/src/mailbox.rs

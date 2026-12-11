@@ -4771,7 +4771,7 @@ msgid "Couldn't find out whether a new version is out: {why}."
 msgstr "Impossibile verificare se è uscita una nuova versione: {why}."
 
 #. why a mail server couldn't be used
-#: crates/net/src/sync.rs
+#: crates/net/src/push.rs crates/net/src/sync.rs
 #, fuzzy
 msgid "Couldn't keep a copy of \"{subject}\" on the server: {error}"
 msgstr "Impossibile conservare una copia di «{subject}» sul server: {error}"
@@ -28788,6 +28788,12 @@ msgstr "l'archivio online ha modifiche che non hanno ancora raggiunto il server:
 #, fuzzy
 msgid "the original is too large to edit as text"
 msgstr "l'originale è troppo grande per modificarlo come testo"
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
+msgid "the original signed bytes are missing"
+msgstr "mancano i byte originali firmati"
 
 #. what a command says
 #: crates/model/src/mailbox.rs

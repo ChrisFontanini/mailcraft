@@ -2489,6 +2489,20 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
             mb.queued.push(Queued::PlaceMessage { account, message: *id, marker: marker.clone(), copy: false, from: None, tries: 0 });
         }
     }
+    // A Digitally signed one keeps the signed bytes it went as, which its copy goes up as: unless
+    // a file was taken off it meanwhile, which they would bring back (#2657).
+    for signed in &result.signed_filing {
+        let waits =
+            mb.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, marker, .. } if *message == signed.message && sent_copy(marker)));
+        if let Ok(m) = mb.message_mut(signed.message)
+            && waits
+            && m.account == account
+            && m.uid == 0
+            && (!m.parts_removed || m.attachments.len() == signed.attachments)
+        {
+            m.original = Some(signed.original.clone());
+        }
+    }
     // The server's copy is marked as read.
     let (there, not_there) = (Some(RemoteFlags { read: true, ..Default::default() }), None);
     for (ids, was, is) in [(&result.filed, not_there, there), (&result.unfiled, there, not_there)] {

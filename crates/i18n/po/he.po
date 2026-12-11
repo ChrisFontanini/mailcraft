@@ -4780,7 +4780,7 @@ msgid "Couldn't find out whether a new version is out: {why}."
 msgstr "לא ניתן לבדוק אם זמינה גרסה חדשה: {why}."
 
 #. why a mail server couldn't be used
-#: crates/net/src/sync.rs
+#: crates/net/src/push.rs crates/net/src/sync.rs
 #, fuzzy
 msgid "Couldn't keep a copy of \"{subject}\" on the server: {error}"
 msgstr "לא ניתן היה לשמור עותק של \"{subject}\" בשרת: {error}"
@@ -28849,6 +28849,12 @@ msgstr "בארכיון המקוון יש שינויים שטרם הגיעו לש
 #, fuzzy
 msgid "the original is too large to edit as text"
 msgstr "המקור גדול מדי מכדי לערוך אותו כטקסט"
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
+msgid "the original signed bytes are missing"
+msgstr "הבתים המקוריים החתומים חסרים"
 
 #. what a command says
 #: crates/model/src/mailbox.rs

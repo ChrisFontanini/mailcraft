@@ -3970,7 +3970,7 @@ msgid "Couldn't find out whether a new version is out: {why}."
 msgstr ""
 
 #. why a mail server couldn't be used
-#: crates/net/src/sync.rs
+#: crates/net/src/push.rs crates/net/src/sync.rs
 msgid "Couldn't keep a copy of \"{subject}\" on the server: {error}"
 msgstr ""
 
@@ -23934,6 +23934,11 @@ msgstr ""
 #. what a command says
 #: crates/engine/src/cmd/quote_edit.rs
 msgid "the original is too large to edit as text"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+msgid "the original signed bytes are missing"
 msgstr ""
 
 #. what a command says

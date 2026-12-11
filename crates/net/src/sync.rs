@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use mailcraft_mime_model::WriteOptions;
 use mailcraft_model::gmail::tidy_labels;
 use mailcraft_model::sync::{
-    FolderDelta, FolderState, GmailLabels, GmailSorted, MAX_GMAIL_MOVES, MAX_TRIES, Placed, RemoteFlags, RemoteOp, SENT_COPY_MARKER, SyncPhase,
-    SyncRequest, SyncResult, SyncStage, SyncStep,
+    FolderDelta, FolderState, GmailLabels, GmailSorted, MAX_GMAIL_MOVES, MAX_TRIES, Placed, RemoteFlags, RemoteOp, SENT_COPY_MARKER,
+    SENT_SIGNED_COPY_MARKER, SignedFiling, SyncPhase, SyncRequest, SyncResult, SyncStage, SyncStep,
 };
 use mailcraft_model::{Account, Body, FlagStatus, FolderKind, GmailCategory, Id, Message, OAuthProvider, SaslChoice, Security, Server};
 use mailcraft_proto::ProtoError;
@@ -498,8 +498,17 @@ fn send_outbox(run: &mut Run, host: Host) -> Vec<Message> {
                     run.out.filed.push(message.id);
                 }
                 let mut message = message.into_owned();
-                if let Some(marker) = puts_copy.then(sent_copy_marker).flatten() {
+                // A Digitally signed one's signature is only in the bytes this run was handed: its
+                // copy waits with them, and never goes up written afresh without it (#2657).
+                // (Signed and Encrypted, it went as its sealed bytes, kept by the mailbox.)
+                let signed = (message.sign_with.is_some() && message.encrypt_with.is_none()) || mailcraft_mime_model::signed_kind(&message).is_some();
+                let marker = puts_copy.then(|| sent_copy_marker(signed)).flatten();
+                if let Some(marker) = marker {
                     run.out.filing.push((message.id, marker.clone()));
+                    if let Some(original) = message.original.clone().filter(|o| signed && !o.data.is_empty()) {
+                        let filing = SignedFiling { message: message.id, original, attachments: message.attachments.len() };
+                        run.out.signed_filing.push(filing);
+                    }
                     message.placed = marker;
                 }
                 sent.push(message);
@@ -696,11 +705,12 @@ fn file_sent(
 /// A marker for the copy of a sent message this run keeps on the server ([`SENT_COPY_MARKER`]):
 /// 128 bits nobody else knows, so that no mail sent there can carry it first. None when this
 /// computer can't make random numbers: the copy then goes without one, as before #2657.
-fn sent_copy_marker() -> Option<String> {
+fn sent_copy_marker(signed: bool) -> Option<String> {
     use ring::rand::SecureRandom;
     let mut bytes = [0u8; 16];
     ring::rand::SystemRandom::new().fill(&mut bytes).ok()?;
-    Some(bytes.iter().fold(SENT_COPY_MARKER.to_string(), |mut out, b| {
+    let start = if signed { SENT_SIGNED_COPY_MARKER } else { SENT_COPY_MARKER };
+    Some(bytes.iter().fold(start.to_string(), |mut out, b| {
         out.push_str(&format!("{b:02x}"));
         out
     }))

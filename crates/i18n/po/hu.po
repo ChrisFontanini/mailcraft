@@ -4775,7 +4775,7 @@ msgid "Couldn't find out whether a new version is out: {why}."
 msgstr "Nem tudtam kideríteni, hogy kijött-e egy új verzió: {why}."
 
 #. why a mail server couldn't be used
-#: crates/net/src/sync.rs
+#: crates/net/src/push.rs crates/net/src/sync.rs
 #, fuzzy
 msgid "Couldn't keep a copy of \"{subject}\" on the server: {error}"
 msgstr "Nem sikerült másolatot menteni a kiszolgálón erről az üzenetről: „{subject}”. Hiba: {error}"
@@ -28809,6 +28809,12 @@ msgstr "az online archívumban olyan módosítások vannak, amelyek még nem ér
 #, fuzzy
 msgid "the original is too large to edit as text"
 msgstr "az eredeti túl nagy ahhoz, hogy szövegként szerkeszthető legyen"
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
+msgid "the original signed bytes are missing"
+msgstr "az eredeti aláírt bájtok hiányoznak"
 
 #. what a command says
 #: crates/model/src/mailbox.rs

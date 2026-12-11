@@ -4780,7 +4780,7 @@ msgid "Couldn't find out whether a new version is out: {why}."
 msgstr "ვერ გავარკვიეთ, გამოვიდა თუ არა ახალი ვერსია: {why}."
 
 #. why a mail server couldn't be used
-#: crates/net/src/sync.rs
+#: crates/net/src/push.rs crates/net/src/sync.rs
 #, fuzzy
 msgid "Couldn't keep a copy of \"{subject}\" on the server: {error}"
 msgstr "წერილის „{subject}“ ასლი სერვერზე ვერ შეინახა: {error}"
@@ -28849,6 +28849,12 @@ msgstr "ონლაინ არქივში არის ცვლილე
 #, fuzzy
 msgid "the original is too large to edit as text"
 msgstr "დედანი ზედმეტად დიდია, რომ ტექსტად ჩასწორდეს"
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
+msgid "the original signed bytes are missing"
+msgstr "ორიგინალი ხელმოწერილი ბაიტები აკლია"
 
 #. what a command says
 #: crates/model/src/mailbox.rs

@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Account, Address, FlagStatus, FolderCounts, FolderKind, Id, Importance, Message};
+use crate::{Account, Address, FlagStatus, FolderCounts, FolderKind, Id, Importance, Message, Original};
 use mailcraft_time::Timestamp;
 
 mod directory;
@@ -81,6 +81,11 @@ pub const MAX_TRIES: u8 = 3;
 /// mail begins ([`SyncResult::filing`], #2657): a copy that waits to go up again with it stays in
 /// Sent Items whatever the server says of it.
 pub const SENT_COPY_MARKER: &str = "mailcraft-sent-";
+
+/// How the marker of the copy of a Digitally signed sent message begins (one of
+/// [`SENT_COPY_MARKER`]'s): it goes up again only as the signed bytes that went, never written
+/// afresh without its signature (#2657).
+pub const SENT_SIGNED_COPY_MARKER: &str = "mailcraft-sent-signed-";
 
 /// Most failing messages kept for one folder (#1581): a result can say anything.
 pub const MAX_FAILING: usize = 1000;
@@ -217,6 +222,17 @@ pub struct ImapPlace {
     /// taken for this one only when it carries it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub marker: String,
+}
+
+/// The signed bytes a sent message went as ([`SyncResult::signed_filing`], #2657).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedFiling {
+    pub message: Id,
+    pub original: Original,
+    /// How many files the message had when it went.
+    #[serde(default)]
+    pub attachments: usize,
 }
 
 impl SyncRequest {
@@ -916,6 +932,11 @@ pub struct SyncResult {
     /// its marker before it puts it there.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub filing: Vec<(Id, String)>,
+    /// Of `filing`, those Digitally signed ([`SENT_SIGNED_COPY_MARKER`]): the signed bytes each
+    /// went as, which only the run was handed, for its copy to go up as later; and how many files
+    /// it had then, so that the bytes never bring back one taken off it meanwhile (#2657).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub signed_filing: Vec<SignedFiling>,
     /// Outbox messages whose send was cut off after they were handed to the outgoing server
     /// (the connection broke, no answer came): whether they went is not known, so they are held
     /// for the owner, never sent again by itself (AU3-26).
@@ -1058,6 +1079,7 @@ impl SyncResult {
             && self.filed.is_empty()
             && self.unfiled.is_empty()
             && self.filing.is_empty()
+            && self.signed_filing.is_empty()
             && self.unsure.is_empty()
             && self.blind_sent.is_empty()
             && self.unsigned.is_empty()
@@ -1082,6 +1104,7 @@ impl SyncResult {
             filed: _,
             unfiled: _,
             filing: _,
+            signed_filing: _,
             unsure: _,
             blind_sent: _,
             unsigned: _,
@@ -1129,6 +1152,7 @@ impl SyncResult {
         self.filed.extend(later.filed);
         self.unfiled.extend(later.unfiled);
         self.filing.extend(later.filing);
+        self.signed_filing.extend(later.signed_filing);
         self.unsure.extend(later.unsure);
         self.blind_sent.extend(later.blind_sent);
         self.unsigned.extend(later.unsigned);

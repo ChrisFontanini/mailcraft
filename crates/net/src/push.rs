@@ -33,7 +33,7 @@ use mailcraft_proto::imap::{Copied, Imap, Mailbox, Namespace, decode_utf7, encod
 use crate::sync::{Run, because, label, shown, subject_said};
 use crate::transport::Stream;
 use crate::{NetError, kinds};
-use mailcraft_i18n::{Text, said};
+use mailcraft_i18n::{Arg, Text, said};
 
 /// Most changes pushed in one run; the rest waits for the next one.
 const MAX_OPS: usize = 10_000;
@@ -823,6 +823,18 @@ impl<'a> Push<'a> {
                     Err(e) => return stop(result, looked(), &e),
                 }
             }
+            // A Digitally signed one's copy goes up only as the signed bytes it went as: never
+            // without its signature, nor with a file taken off it since (#2657).
+            let signed = marker.is_some_and(|m| m.starts_with(mailcraft_model::sync::SENT_SIGNED_COPY_MARKER));
+            if signed && mailcraft_mime_model::signed_kind(message).is_none() {
+                result.problem(said!(
+                    "Couldn't keep a copy of \"{subject}\" on the server: {error}",
+                    subject = subject_said(message),
+                    error = Arg::said(said!("the original signed bytes are missing"))
+                ));
+                result.unplaced.push(message.id);
+                continue;
+            }
             let mut flags = Vec::new();
             if given.read {
                 flags.push("\\Seen");
@@ -844,7 +856,7 @@ impl<'a> Push<'a> {
             // Digital signature doesn't check on that copy; the one kept here, and the copy it
             // came from, stay as they came.
             let parts;
-            let message = if message.original_bytes().is_some_and(mailcraft_mime::has_binary) {
+            let message = if !signed && message.original_bytes().is_some_and(mailcraft_mime::has_binary) {
                 log::info!("message {}: a part of it is binary, so the copy put on the server is written from its parts", message.id);
                 parts = mailcraft_model::Message { original: None, ..message.clone() };
                 &parts
