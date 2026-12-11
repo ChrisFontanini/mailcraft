@@ -827,8 +827,9 @@ impl<'a> Push<'a> {
             let received = if message.received > 0 { message.received } else { message.date };
             let date = crate::sync::imap_date_time(received);
             // Without who got a blind copy: the copy is for anyone else who can open the mailbox
-            // to see too.
-            let options = WriteOptions { include_bcc: false, offset_minutes: mailcraft_time::local_offset_minutes(message.date) };
+            // to see too. The sender's own copy of what they sent says it, as the first try's did (#2657).
+            let sent_copy = marker.is_some_and(|m| m.starts_with(mailcraft_model::sync::SENT_COPY_MARKER));
+            let options = WriteOptions { include_bcc: sent_copy, offset_minutes: mailcraft_time::local_offset_minutes(message.date) };
             // A protected message with a part sent as `binary` (#30) goes written from its parts:
             // its bytes aren't the lines an APPEND carries (RFC 3501; the BINARY extension's
             // literals, RFC 3516, aren't sent), and a server may refuse or change them. Its

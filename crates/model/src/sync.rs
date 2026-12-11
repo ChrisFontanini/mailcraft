@@ -77,6 +77,11 @@ pub struct FolderState {
 /// How many runs a message that fails to download is tried in before it is left out (#1581).
 pub const MAX_TRIES: u8 = 3;
 
+/// How the marker of the copy of a sent message that a run keeps in the server's mailbox for sent
+/// mail begins ([`SyncResult::filing`], #2657): a copy that waits to go up again with it stays in
+/// Sent Items whatever the server says of it.
+pub const SENT_COPY_MARKER: &str = "mailcraft-sent-";
+
 /// Most failing messages kept for one folder (#1581): a result can say anything.
 pub const MAX_FAILING: usize = 1000;
 
@@ -904,6 +909,13 @@ pub struct SyncResult {
     /// (it wouldn't take it, or has no mailbox for sent mail): the copy here is the one there is.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unfiled: Vec<Id>,
+    /// Those of `filed` whose copy this run puts there itself, each with the marker the copy
+    /// carries ([`SENT_COPY_MARKER`], #2657): said with `sent`, so that the mailbox keeps the copy
+    /// waiting to go up ([`crate::Queued::PlaceMessage`]) until it hears where the server put it
+    /// (`placed`). A run cut off before then leaves it waiting, and the next one looks for it by
+    /// its marker before it puts it there.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filing: Vec<(Id, String)>,
     /// Outbox messages whose send was cut off after they were handed to the outgoing server
     /// (the connection broke, no answer came): whether they went is not known, so they are held
     /// for the owner, never sent again by itself (AU3-26).
@@ -1039,6 +1051,7 @@ impl SyncResult {
             && self.sent.is_empty()
             && self.filed.is_empty()
             && self.unfiled.is_empty()
+            && self.filing.is_empty()
             && self.unsure.is_empty()
             && self.blind_sent.is_empty()
             && self.unsigned.is_empty()
@@ -1062,6 +1075,7 @@ impl SyncResult {
             sent: _,
             filed: _,
             unfiled: _,
+            filing: _,
             unsure: _,
             blind_sent: _,
             unsigned: _,
@@ -1107,6 +1121,7 @@ impl SyncResult {
         self.filed.retain(|id| !later.unfiled.contains(id));
         self.filed.extend(later.filed);
         self.unfiled.extend(later.unfiled);
+        self.filing.extend(later.filing);
         self.unsure.extend(later.unsure);
         self.blind_sent.extend(later.blind_sent);
         self.unsigned.extend(later.unsigned);

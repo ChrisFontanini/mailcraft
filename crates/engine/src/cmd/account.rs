@@ -12,7 +12,7 @@ use mailcraft_model::gmail::MAX_GMAIL_REFUSALS;
 use mailcraft_model::provider::Via;
 use mailcraft_model::sync::{
     Deleted, FlagsPushed, FolderDelta, FolderState, GmailMove, ImapPlace, MAX_FAILING, MAX_GMAIL_MOVES, MAX_PLACES, MAX_TRIES, Moved, PLACE_BYTES,
-    Placed, RemoteFlags, RemoteOp, SyncRequest, SyncResult, SyncStage, summary_line_in,
+    Placed, RemoteFlags, RemoteOp, SENT_COPY_MARKER, SyncRequest, SyncResult, SyncStage, summary_line_in,
 };
 use mailcraft_model::{
     Account, AccountKind, ClientAuth, Directory, EwsServer, FlagStatus, Folder, FolderKind, Id, JmapServer, MailIdentity, Mailbox, Message, OAuth,
@@ -1904,6 +1904,11 @@ fn place_ops(s: &Session, account: Id, limit: usize) -> (Vec<ImapPlace>, usize) 
         let whole = |m: &Message| !m.only_a_part_here() && !m.kept.as_deref().is_some_and(|k| k.failed);
         let Some(m) = mb.message(*message).filter(|m| m.account == account && m.uid == 0 && whole(m)) else { continue };
         let Some(folder) = mb.folder(m.folder).filter(|f| f.account == account && f.kind != FolderKind::Outbox) else { continue };
+        // The copy of a sent message goes into the mailbox the folder follows, never one made for
+        // it: until it follows one, it waits (#2657).
+        if sent_copy(marker) && folder.remote.is_empty() {
+            continue;
+        }
         count += 1;
         if out.len() >= limit || (!out.is_empty() && spent.saturating_add(m.size()) > PLACE_BYTES) {
             continue;
@@ -2252,6 +2257,9 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     if !result.listed.is_empty() {
         mark_unlisted(mb, account, result);
     }
+    if result.listed_all {
+        nowhere_for_sent_copies(mb, account);
+    }
     for delta in std::mem::take(&mut result.folders) {
         take_in(mb, account, &mut on_server, delta, (gmail_moves, &moved_now), &mut counts, &clock);
     }
@@ -2443,6 +2451,19 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
             }
         }
     }
+    // The copy the run puts there itself waits to go up until the server says where it put it
+    // (`placed`): a run cut off before then leaves it waiting, and the next one looks for it by
+    // its marker before it puts it there again (#2657).
+    for (id, marker) in &result.filing {
+        let fresh = |m: &Message| m.account == account && m.folder == sent_items && m.uid == 0;
+        if sent_copy(marker)
+            && !mb.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, .. } if message == id))
+            && let Some(m) = mb.message_mut(*id).ok().filter(|m| fresh(m))
+        {
+            m.placed = marker.clone();
+            mb.queued.push(Queued::PlaceMessage { account, message: *id, marker: marker.clone(), copy: false, from: None });
+        }
+    }
     // The server's copy is marked as read.
     let (there, not_there) = (Some(RemoteFlags { read: true, ..Default::default() }), None);
     for (ids, was, is) in [(&result.filed, not_there, there), (&result.unfiled, there, not_there)] {
@@ -2455,7 +2476,51 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
             }
         }
     }
+    for id in &result.unfiled {
+        sent_copy_kept_here(mb, account, *id);
+    }
     moved
+}
+
+/// The copies of sent messages waiting to go up into a folder that follows none of the mailboxes
+/// the server has, now that all of them are known: there is nowhere for them, and the messages
+/// stay where they are, on this computer only (#2657).
+fn nowhere_for_sent_copies(mb: &mut Mailbox, account: Id) {
+    let untied = |mb: &Mailbox, id: Id| mb.message(id).and_then(|m| mb.folder(m.folder)).is_none_or(|f| f.remote.is_empty());
+    let waiting: Vec<Id> = mb
+        .queued
+        .iter()
+        .filter_map(|q| match q {
+            Queued::PlaceMessage { account: a, message, marker, .. } if *a == account && sent_copy(marker) => Some(*message),
+            _ => None,
+        })
+        .filter(|id| untied(mb, *id))
+        .collect();
+    for id in waiting {
+        sent_copy_kept_here(mb, account, id);
+    }
+}
+
+/// Whether `marker` is that of the copy of a sent message waiting to go up (#2657).
+fn sent_copy(marker: &str) -> bool {
+    marker.starts_with(SENT_COPY_MARKER)
+}
+
+/// The copy of the sent message `id` is no longer to go up (the server has no mailbox for sent
+/// mail, or wouldn't take it): the message stays where it is, on this computer only.
+fn sent_copy_kept_here(mb: &mut Mailbox, account: Id, id: Id) {
+    let waited =
+        |q: &Queued| matches!(q, Queued::PlaceMessage { account: a, message, marker, .. } if *a == account && *message == id && sent_copy(marker));
+    if !mb.queued.iter().any(waited) {
+        return;
+    }
+    mb.queued.retain(|q| !waited(q));
+    if let Ok(m) = mb.message_mut(id)
+        && m.account == account
+        && m.uid == 0
+    {
+        (m.synced, m.placed) = (None, String::new());
+    }
 }
 
 /// Flag changes the server took on: they are what the server has now, whatever was changed here
@@ -2687,6 +2752,12 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
     }
     for id in unplaced {
         let Some(at) = waiting(mb, *id).filter(|at| *at < mb.queued.len()) else { continue };
+        // The copy of a sent message the server wouldn't take (said already): the message stays
+        // where it is, on this computer only (#2657).
+        if matches!(mb.queued.get(at), Some(Queued::PlaceMessage { marker, .. }) if sent_copy(marker)) {
+            sent_copy_kept_here(mb, account, *id);
+            continue;
+        }
         let (copy, from) = match mb.queued.remove(at) {
             Queued::PlaceMessage { copy, from, .. } => (copy, from),
             _ => (false, None),
@@ -2815,6 +2886,11 @@ fn matched(mb: &mut Mailbox, on_server: &mut OnServer, folder: Id, theirs: &Mess
     let by_id = expected.iter().position(|id| waiting(id).is_some_and(|m| if m.placed.is_empty() { same_id(m) } else { carries(m) }));
     let at = by_id.or_else(|| expected.iter().position(|id| waiting(id).is_some_and(|m| m.placed.is_empty() && same_mail(m, theirs))))?;
     let id = expected.swap_remove(at);
+    // The copy of a sent message that waited to go up is there (#2657): it no longer waits.
+    let marker = mb.message(id).map(|m| m.placed.clone()).filter(|marker| sent_copy(marker));
+    if let Some(marker) = marker {
+        mb.queued.retain(|q| !matches!(q, Queued::PlaceMessage { message, marker: m, .. } if *message == id && *m == marker));
+    }
     let m = mb.message_mut(id).ok()?;
     m.uid = theirs.uid;
     m.placed.clear();
