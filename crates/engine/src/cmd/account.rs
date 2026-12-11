@@ -2839,8 +2839,16 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
                 let Some((from, uid)) = there else {
                     // (Nor is the copy of a sent message, which the message follows once it is found.)
                     if sent_unsaid && sent_copy_tried(mb, account, done.message) {
+                        let marker = entry.and_then(|at| mb.queued.get(at)).and_then(|q| match q {
+                            Queued::PlaceMessage { marker, .. } => Some(marker.clone()),
+                            _ => None,
+                        });
                         mb.queued
                             .retain(|q| !matches!(q, Queued::PlaceMessage { message, marker, .. } if *message == done.message && sent_copy(marker)));
+                        // Given up on, it is still known when it comes down ([`matched`]).
+                        if let (Some(marker), Ok(m)) = (marker, mb.message_mut(done.message)) {
+                            m.placed = marker;
+                        }
                     }
                     continue;
                 };
