@@ -145,3 +145,78 @@ fn what_stays_after_a_partial_let_go_is_still_counted() {
     assert!(s.resident_bytes() >= file, "{} counted, {file} in memory", s.resident_bytes());
     assert_eq!(s.resident_bytes(), held(&s));
 }
+
+/// An IMAP account's Send/Receive brings new mail whole through `sync.apply`: that counts
+/// against the budget too, a message a rule moved or deleted included, and once saved what is
+/// past it goes back to naming it on disk (#2616).
+#[test]
+fn an_imap_download_through_sync_apply_keeps_about_the_budget_in_memory() {
+    use mailcraft_model::sync::{FolderDelta, SyncResult};
+    let tmp = Temp::new("fetch-budget-imap");
+    let path = tmp.file();
+    let mut s = Session::empty();
+    let servers = json!({"email": ME, "incoming": {"host": "imap.mail.example"}, "outgoing": {"host": "smtp.mail.example"}});
+    let account = s.run("account.add", &servers).unwrap()["id"].as_u64().unwrap();
+    let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+    let receipts = s.mailbox.add_folder(account, None, "Receipts").unwrap();
+    let moves = json!({"name": "Receipts", "conditions": [{"type": "subjectContains", "value": "receipt"}], "actions": [{"type": "moveTo", "value": receipts}]});
+    s.run("rules.add", &moves).unwrap();
+    let bin = json!({"name": "Bin", "conditions": [{"type": "subjectContains", "value": "spam"}], "actions": [{"type": "delete"}]});
+    s.run("rules.add", &bin).unwrap();
+    s.path = Some(path.clone());
+    save(&path, &s.mailbox).unwrap();
+    s.loaded_budget = 64 << 10;
+    // 10 batches of 5 messages of 64 KB each, against a budget of 64 KB.
+    const BATCHES: u32 = 10;
+    const BATCH: u32 = 5;
+    const LEN: usize = 64 << 10;
+    let subject = |uid: u32| match uid % 5 {
+        1 => format!("Your receipt {uid}"),
+        2 => format!("Cheap spam {uid}"),
+        _ => format!("Report {uid}"),
+    };
+    let text = |uid: u32| format!("Line of message {uid:04}. ").repeat(LEN / 24);
+    let batch_bytes = (BATCH as usize * LEN) as u64 * 2;
+    let mut most = 0;
+    for b in 0..BATCHES {
+        let new: Vec<Message> = (b * BATCH + 1..=(b + 1) * BATCH)
+            .map(|uid| {
+                let mut m = Message {
+                    uid,
+                    subject: subject(uid),
+                    message_id: format!("{uid}@sender.example"),
+                    from: Address::new("Zoe Park", "zoe@example.org"),
+                    date: 1_700_000_000 + i64::from(uid),
+                    ..Default::default()
+                };
+                m.body.text = text(uid);
+                m
+            })
+            .collect();
+        let delta = FolderDelta {
+            id: Some(inbox),
+            remote: "INBOX".into(),
+            kind: FolderKind::Inbox,
+            uid_validity: 7,
+            uid_seen: (b + 1) * BATCH,
+            new,
+            complete: true,
+            ..Default::default()
+        };
+        s.run("sync.apply", &json!({"result": SyncResult { account, folders: vec![delta], ..Default::default() }})).unwrap();
+        most = most.max(held(&s));
+        // The autosave writes the batch, as the window's does between batches.
+        save(&path, &s.mailbox).unwrap();
+        s.dirty = false;
+    }
+    // Everything came, and nothing was lost: each message reads whole, from memory or from disk.
+    for uid in 1..=BATCHES * BATCH {
+        let id = s.mailbox.messages.values().find(|m| m.subject == subject(uid)).unwrap().id;
+        s.load_message(id).unwrap();
+        assert_eq!(s.mailbox.message(id).unwrap().body.text, text(uid), "message {uid}");
+    }
+    let offered = (BATCHES * BATCH) as u64 * LEN as u64;
+    assert!(most <= s.loaded_budget + batch_bytes, "held {most} of {offered}");
+    assert!(s.resident_bytes() > 0, "the download is counted");
+    assert!(s.resident_bytes() <= s.loaded_budget + batch_bytes, "{}", s.resident_bytes());
+}

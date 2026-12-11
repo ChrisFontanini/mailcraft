@@ -2289,6 +2289,8 @@ fn take_in_news(s: &mut Session, account: Id, result: &mut SyncResult) -> (Count
     if told {
         s.forget_history();
     }
+    // Counted against the memory budget, as a background download is (#2616).
+    s.took_whole(&std::mem::take(&mut counts.took));
     // Not through `run` when the host calls this, so say it here: the lists are out of date.
     s.mailbox_changed();
     (counts, sent)
@@ -2309,6 +2311,8 @@ struct Counts {
     /// The rules that couldn't move a message where they say, each with how many and why (of the
     /// first): told once each in `notes` ([`MAX_RULES`](mailcraft_model::MAX_RULES) at most).
     refused: Vec<(String, usize, String)>,
+    /// Messages taken in whole (new, or read again), for the memory budget (#2616).
+    took: Vec<Id>,
 }
 
 impl Counts {
@@ -3534,9 +3538,10 @@ fn take_in(
     } else {
         // (Or one moved out of the account, asked for from the copy it came from, #30.)
         let moved_out = super::imap_again::moved_out(mb, account);
-        super::imap_again::take_in(mb, &mut delta, clock.now, |uid| {
+        let again = super::imap_again::take_in(mb, &mut delta, clock.now, |uid| {
             on_server.by_uid.get(&(folder, uid)).or_else(|| moved_out.get(&(folder, uid))).copied()
         });
+        counts.took.extend(again);
     }
     let inbox = delta.kind == FolderKind::Inbox;
     let junk = delta.kind == FolderKind::Junk;
@@ -3588,6 +3593,8 @@ fn take_in(
             super::graph_down::thin_message(&mut m, preview);
         }
         let Ok(id) = mb.add_message(m) else { continue };
+        // Counted once the rules have had it: one they deleted for good counts as nothing.
+        counts.took.push(id);
         if uid != 0 {
             on_server.by_uid.insert((folder, uid), id);
         }

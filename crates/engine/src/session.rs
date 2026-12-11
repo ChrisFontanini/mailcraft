@@ -3561,7 +3561,12 @@ impl Session {
                 self.resident_bytes = self.resident_bytes.saturating_sub(was);
             }
             let now = self.mailbox.messages.get(id).filter(|m| may_go(m)).map_or(0, |m| in_memory(m));
-            self.used(*id, now);
+            // Out of the line already: to its back without `used`'s second look for it.
+            if now > 0 {
+                self.resident.push_back((*id, now));
+                self.resident_bytes = self.resident_bytes.saturating_add(now);
+                self.evict(*id);
+            }
         }
         #[cfg(target_arch = "wasm32")]
         let _ = ids;
