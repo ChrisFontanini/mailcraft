@@ -182,6 +182,7 @@ pub(crate) fn already_made(
     mailboxes: &[Mailbox],
     personal: Option<&Namespace>,
     standard: HashSet<String>,
+    jobs: &HashMap<FolderKind, String>,
 ) -> Result<AlreadyMade, (String, NetError)> {
     let mut push = Push {
         personal_prefix: personal.map(|ns| ns.prefix.clone()).unwrap_or_default(),
@@ -189,18 +190,30 @@ pub(crate) fn already_made(
         standard,
         ..Push::new(request, mailboxes)
     };
-    // (A standard folder that follows no mailbox is given the server's mailbox of its kind by
-    // the list itself; Gmail's archive is the push's to work out, for it asks the server first.)
+    // (A standard folder that follows no mailbox is given the server's mailbox of its kind, as
+    // the list gives it (`jobs`, [`Push::job_for`]); Gmail's archive is the push's to work out,
+    // for it asks the server first.)
     let unmade: HashSet<Id> = request.folders.iter().filter(|f| f.remote.is_empty() && f.kind == FolderKind::Custom).map(|f| f.id).collect();
     // A move out of a mailbox the push makes nothing in ([`Push::changes_in`]) comes last.
     let (made_now, waiting): (Vec<&RemoteOp>, Vec<&RemoteOp>) = in_push_order(request).into_iter().partition(|op| push.changes_in(op.mailbox()));
     let places = request.places.iter().take(MAX_PLACES).map(|place| (place.to.as_str(), place.to_folder, place.create.as_slice()));
     let mut seen: HashSet<Id> = HashSet::new();
+    let mut made = AlreadyMade::default();
     // The folders, in that order, with the mailbox each would be made as, and the name here of
     // the one the server lists under that name.
     let mut waiting_folders: Vec<(Id, String, String, Option<String>)> = Vec::new();
     for (to, folder, create) in made_now.into_iter().filter_map(moved).chain(places).chain(waiting.into_iter().filter_map(moved)) {
-        if create.is_empty() || !unmade.contains(&folder) || !seen.insert(folder) {
+        if create.is_empty() || !seen.insert(folder) {
+            continue;
+        }
+        // A standard folder that follows no mailbox yet has the one the list gives its job, never
+        // one made beside it under its own name (#1700).
+        if let Some(there) = push.job_for(folder, jobs) {
+            made.created.push(Created { folder, remote: there.remote.clone() });
+            push.destinations.insert(folder, Some(there));
+            continue;
+        }
+        if !unmade.contains(&folder) {
             continue;
         }
         let Ok((raw, remote)) = push.name_below(to, create) else { continue };
@@ -218,7 +231,6 @@ pub(crate) fn already_made(
     // The standard folders' mailboxes that hold none of the mail of the folders that would be made
     // as them: the list's.
     let mut left: HashSet<String> = HashSet::new();
-    let mut made = AlreadyMade::default();
     for (at, (folder, raw, remote, _)) in waiting_folders.iter().enumerate() {
         // Given already: the mailbox an earlier folder here would be made as holds this one's mail.
         if push.destinations.contains_key(folder) {
@@ -1127,6 +1139,19 @@ impl<'a> Push<'a> {
     /// `to_folder`, as its destination.
     fn given(&self, remote: &str, to_folder: Id) -> bool {
         self.destinations.iter().any(|(folder, there)| *folder != to_folder && there.as_ref().is_some_and(|there| there.remote == remote))
+    }
+
+    /// The mailbox the list gives the job of standard folder `folder` (`jobs`: each job's mailbox,
+    /// by its name here), when `folder` follows no mailbox yet and no other folder here has that
+    /// one.
+    fn job_for(&self, folder: Id, jobs: &HashMap<FolderKind, String>) -> Option<Destination> {
+        let here = self.request.folders.iter().find(|f| f.id == folder)?;
+        if !here.remote.is_empty() || matches!(here.kind, FolderKind::Custom | FolderKind::Inbox | FolderKind::Outbox) {
+            return None;
+        }
+        let remote = jobs.get(&here.kind)?;
+        let mailbox = self.listed(remote).filter(|m| kinds::selectable(m))?;
+        (!self.taken(remote, folder)).then(|| Destination { raw: mailbox.raw.clone(), remote: remote.clone() })
     }
 
     /// The mailbox [`Push::already_there`] finds for ordinary folder `to_folder` when only its
