@@ -111,3 +111,33 @@ fn a_standard_folder_that_follows_nothing_yet_never_makes_a_second_one() {
     assert_eq!(server_uids(&imap, "Trash"), [1]);
     assert_eq!(result.created, [Created { folder: DELETED, remote: "Trash".into() }]);
 }
+
+#[test]
+fn a_folder_made_for_the_job_by_a_run_cut_off_keeps_its_mail() {
+    // A run cut off on an older version made "Deleted Items" for the Deleted folder, which followed
+    // nothing, and moved a message there; its answer was never kept. The server has a trash of
+    // its own by now. The Deleted folder follows "Deleted Items", where its mail is, not the trash.
+    let mut world = marked_when_asked();
+    world.special_use_on_request = false;
+    world.mailboxes.retain(|m| m.raw != "Papierkorb");
+    let imap = Fake::imap(world);
+    let first = sync(&request(account(Some(&imap), None), local_folders()));
+    let folders = without(applied(&local_folders(), &first), "INBOX", &[1]);
+    assert_eq!(remote_of(&folders, DELETED), "");
+    {
+        let mut world = imap.world();
+        let moved = world.mailbox("INBOX").messages.remove(0);
+        // The trash listed first: by name, the job is its.
+        world.mailboxes.push(mailbox("Trash", "\\HasNoChildren", 34, Vec::new()));
+        world.mailboxes.push(mailbox("Deleted Items", "\\HasNoChildren", 35, vec![FakeMessage { uid: 1, ..moved }]));
+    }
+    let mut op = into(&folders, 1, DELETED, "Deleted Items");
+    if let RemoteOp::Move { message_id, .. } = &mut op {
+        *message_id = "one@example.org".into();
+    }
+    let result = sync(&pushing(&imap, &folders, vec![op]));
+    assert_eq!(result.errors, Vec::<String>::new());
+    assert_eq!(result.created, [Created { folder: DELETED, remote: "Deleted Items".into() }]);
+    assert_eq!((server_uids(&imap, "Deleted Items"), server_uids(&imap, "Trash")), (vec![1], vec![]));
+    assert_eq!(sent(&imap, "CREATE"), 0);
+}

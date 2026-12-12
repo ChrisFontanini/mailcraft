@@ -207,11 +207,21 @@ pub(crate) fn already_made(
             continue;
         }
         // A standard folder that follows no mailbox yet has the one the list gives its job, never
-        // one made beside it under its own name (#1700).
+        // one made beside it under its own name (#1700). Unless the server lists one under that
+        // name already that holds the folder's mail: a run cut off made it for the folder and put
+        // the mail there (#2036), and the push finds it as before.
         if let Some(there) = push.job_for(folder, jobs) {
-            made.created.push(Created { folder, remote: there.remote.clone() });
-            push.destinations.insert(folder, Some(there));
-            continue;
+            let named = push.name_below(to, create).ok().and_then(|(raw, remote)| push.listed_under(&raw, &remote)).filter(|m| kinds::selectable(m));
+            let named = named.map(|m| Destination { raw: m.raw.clone(), remote: kinds::remote_name(m) }).filter(|n| n.remote != there.remote);
+            let holds_its_mail = match named {
+                Some(named) => push.holds_mail_of(imap, &[folder], &named)?.is_some(),
+                None => false,
+            };
+            if !holds_its_mail {
+                made.created.push(Created { folder, remote: there.remote.clone() });
+                push.destinations.insert(folder, Some(there));
+                continue;
+            }
         }
         if !unmade.contains(&folder) {
             continue;
