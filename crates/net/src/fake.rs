@@ -478,6 +478,8 @@ pub(crate) struct SmtpWorld {
     pub(crate) after_data: String,
     /// Answer every sign-in with a temporary failure ("454 4.7.0"), whatever it carries.
     pub(crate) busy_sign_in: bool,
+    /// What to answer an XOAUTH2 sign-in that isn't taken, in place of the usual `535 5.7.3`.
+    pub(crate) refused_sign_in: String,
     /// Take a message in, and hang up without answering: the client can't know whether it went.
     pub(crate) hang_up_after_data: bool,
     /// Hang up on MAIL FROM, before any of the message is asked for.
@@ -1386,7 +1388,11 @@ fn serve_smtp(stream: TcpStream, shared: Arc<Mutex<SmtpWorld>>) {
                     let _ = reader.get_mut().write_all(format!("334 {REASONS}\r\n").as_bytes());
                     let Some(line) = read_line(&mut reader) else { return };
                     shared.lock().unwrap().log.push(line);
-                    let _ = reader.get_mut().write_all(format!("535 5.7.3 no user with the token {given_token}\r\n").as_bytes());
+                    let verdict = match shared.lock().unwrap().refused_sign_in.clone() {
+                        said if said.is_empty() => format!("535 5.7.3 no user with the token {given_token}"),
+                        said => said,
+                    };
+                    let _ = reader.get_mut().write_all(format!("{verdict}\r\n").as_bytes());
                 }
                 continue;
             }

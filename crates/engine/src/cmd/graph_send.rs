@@ -20,7 +20,7 @@
 //! ([`GraphMailRequest::send_by_smtp`](mailcraft_model::sync::GraphMailRequest::send_by_smtp)), and
 //! each message goes as its own MIME, the draft the server has of it taken away once it has gone.
 
-use mailcraft_model::sync::{MAX_SENDS, SEND_AS_DENIED, SendDone, SendOutcome, SendUp};
+use mailcraft_model::sync::{MAX_SENDS, SEND_AS_DENIED, SMTP_SENDING_OFF, SendDone, SendOutcome, SendUp};
 use mailcraft_model::{FolderKind, Id, Mailbox, Queued};
 use serde_json::{Value, json};
 
@@ -645,6 +645,13 @@ pub fn hold_refused(mb: &mut Mailbox, account: Id, refused: &[(Id, String)]) -> 
 /// What a message refused for `why` is held with; `had`: some of its Bcc recipients had a message
 /// of their own before it was refused (#30 part 7), which "it wasn't sent" alone would deny (#2425).
 fn refused_held(why: &str, had: bool) -> String {
+    // Changing the message wouldn't help, and neither would sending it again as things are (#2603).
+    if why == SMTP_SENDING_OFF {
+        let copies = if had { " Some of its Bcc recipients had their own copy already." } else { "" };
+        return format!(
+            "It wasn't sent: {why}, which it does to many newer Outlook.com accounts. MailCraft can't change that.{copies} Send it from Outlook.com in a web browser instead; Send Again here works only if Microsoft turns sending back on."
+        );
+    }
     if had {
         format!(
             "It wasn't sent: {why}. Some of its Bcc recipients had their own copy already, and aren't sent it again. Change it, or send it again."

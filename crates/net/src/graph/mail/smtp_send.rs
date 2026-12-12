@@ -19,7 +19,7 @@
 //! only then. Outlook.com files what it sends in Sent Items itself: nothing is uploaded. No
 //! subject, address or id goes into a log line; the token never does.
 
-use mailcraft_model::sync::{MAX_SENDS, SendDone, SendOutcome, SendUp};
+use mailcraft_model::sync::{MAX_SENDS, SMTP_SENDING_OFF, SendDone, SendOutcome, SendUp};
 use mailcraft_model::{Account, Security, Server};
 use mailcraft_proto::ProtoError;
 
@@ -84,13 +84,16 @@ pub(super) fn sends(
     let mut smtp = match open_smtp_configured(account, token, &Patience::default(), None, false) {
         Ok(smtp) => smtp,
         // The server refused the sign-in with a token just had for it: SMTP AUTH is turned off for
-        // the account, or the account may not send. Held with the server's words, never tried
-        // through Graph; Send Again puts it back once that is mended.
+        // the account, or the account may not send. Held with the server's words (or, for SMTP AUTH
+        // turned off, in plain ones; the run's error keeps the server's), never tried through
+        // Graph; Send Again puts it back once that is mended.
         Err(e @ NetError::Proto(ProtoError::Auth(_))) => {
             let e = e.without(token);
             log::info!("graph sending over SMTP: the server refused the sign-in; what waits is held");
+            let said = e.said().to_string();
+            let why = if said.contains("SmtpClientAuthentication is disabled") { SMTP_SENDING_OFF.to_string() } else { said };
             for send in &sends {
-                out.push(done(send.message, SendOutcome::Held { lost: false, why: e.said().to_string() }));
+                out.push(done(send.message, SendOutcome::Held { lost: false, why: why.clone() }));
             }
             return Err(e);
         }

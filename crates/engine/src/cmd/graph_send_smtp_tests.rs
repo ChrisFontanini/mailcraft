@@ -4,7 +4,7 @@
 //! told so, and every message goes as its own MIME (a reply threading by what it answers), the
 //! draft the server has of it to be taken away once it has gone. A work account's go as before.
 
-use mailcraft_model::sync::{DraftOf, ServerDraft, ServerMessage};
+use mailcraft_model::sync::{DraftOf, GraphMailResult, SMTP_SENDING_OFF, SendDone, SendOutcome, ServerDraft, ServerMessage};
 use mailcraft_model::{Address, Directory, FolderKind, Id, Message, OAuth, OAuthProvider};
 use serde_json::json;
 
@@ -106,4 +106,26 @@ fn a_server_draft_whose_id_never_came_back_is_named_by_its_marker() {
     let up = request.sends.iter().find(|up| up.message == id).cloned().unwrap();
     assert!(up.draft.is_none() && up.mime.is_some() && up.discard.is_empty(), "{up:?}");
     assert_eq!(up.discard_marker, "mailcraft-draft-t-1-1");
+}
+
+#[test]
+fn mail_microsoft_wont_take_over_smtp_is_held_saying_what_to_do_instead() {
+    let (mut s, account) = session(Directory::Personal);
+    let id = queue_reply(&mut s, account, false);
+    let mut result = GraphMailResult { account, email: "ada@example.org".into(), ..Default::default() };
+    result.sent = vec![SendDone {
+        message: id,
+        outcome: SendOutcome::Held { lost: false, why: SMTP_SENDING_OFF.into() },
+        draft: None,
+        draft_left: String::new(),
+        blind_sent: Vec::new(),
+    }];
+    super::graph_mail::apply_graph_mail(&mut s, result).unwrap();
+    let held = s.mailbox.message(id).unwrap().held.clone();
+    assert!(held.contains("Microsoft has turned off") && held.contains("Outlook.com in a web browser"), "{held}");
+    assert!(!held.contains("Change it"), "{held}");
+    // Held, not tried again by itself; Send Again puts it back.
+    assert!(super::graph_mail::graph_mail_request(&s, account).unwrap().sends.is_empty());
+    s.run("mail.sendAgain", &json!({"id": id})).unwrap();
+    assert_eq!(super::graph_mail::graph_mail_request(&s, account).unwrap().sends.len(), 1);
 }

@@ -386,6 +386,11 @@ pub enum SendOutcome {
 /// address where the owner reads it; nothing is ever sent from another address instead.
 pub const SEND_AS_DENIED: &str = "you don't have permission to send as this shared mailbox";
 
+/// Why a personal Microsoft account's mail didn't go when Microsoft has turned off sending by SMTP
+/// for that mailbox (#2603, `535 5.7.139 … SmtpClientAuthentication is disabled`): nothing the owner
+/// or MailCraft can change. The engine says what to do instead where the message is read.
+pub const SMTP_SENDING_OFF: &str = "Microsoft has turned off sending from mail programs for this account";
+
 /// What stands for a draft of an Exchange server account in a delete that is queued when its
 /// server id is not known (its make was not answered): the draft's marker, found in Drafts by
 /// the run that deletes it (E8). Never a server id: ids do not begin so.

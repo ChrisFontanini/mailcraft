@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use mailcraft_model::sync::{GraphMailRequest, GraphMailResult, SendDone, SendOutcome, SendUp};
+use mailcraft_model::sync::{GraphMailRequest, GraphMailResult, SMTP_SENDING_OFF, SendDone, SendOutcome, SendUp};
 use mailcraft_model::{Account, AccountKind, Address, Directory, Message, OAuth, OAuthProvider, Security, Server};
 
 use super::{SmtpRoute, whole_run_smtp};
@@ -175,6 +175,21 @@ fn a_sign_in_the_server_refuses_holds_what_waits_with_why() {
     assert!(all.errors.iter().all(|e| !e.contains(SMTP_TOKEN)), "{:?}", all.errors);
     assert!(smtp.world().delivered.is_empty());
     assert!(server.state().sent.is_empty());
+}
+
+/// Microsoft turns SMTP off for many newer accounts: said in plain words on the message, and the
+/// server's own stay in the run's error. Never through Graph instead.
+#[test]
+fn an_account_microsoft_turned_smtp_off_for_is_said_so() {
+    let server = StandIn::start().unwrap();
+    let refused_sign_in =
+        "535 5.7.139 Authentication unsuccessful, SmtpClientAuthentication is disabled for the Mailbox. Visit https://aka.ms/smtp_auth_disabled"
+            .to_string();
+    let smtp = Fake::smtp(SmtpWorld { token: "another-token".into(), refused_sign_in, ..world() });
+    let all = run(&server, Some(&route(&smtp)), vec![up(message(5), "")]);
+    assert!(matches!(all.sent.as_slice(), [d] if d.outcome == SendOutcome::Held { lost: false, why: SMTP_SENDING_OFF.into() }), "{:?}", all.sent);
+    assert!(all.errors.iter().any(|e| e.contains("5.7.139")), "{:?}", all.errors);
+    assert!(smtp.world().delivered.is_empty() && server.state().sent.is_empty());
 }
 
 /// I5: encrypted or nothing (a missing STARTTLS is an error), and only Microsoft's servers.
