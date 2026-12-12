@@ -1337,3 +1337,57 @@ fn a_copy_taken_without_its_uid_while_moved_on_on_its_last_try_is_given_up_on() 
     let m = rig.message(id);
     assert!(!rig.waits(id) && rig.s.mailbox.sent_copy_given_up(m), "{:?}", (m.uid, m.synced, &m.placed, &rig.s.mailbox.queued));
 }
+
+/// Something else lands in the server's Sent, so that it is read whole before a copy comes.
+fn other_mail_in_sent(rig: &Rig) {
+    let mail = b"From: ada@example.org\r\nTo: kit@example.org\r\nSubject: Something else\r\nMessage-ID: <else@example.org>\r\nDate: Mon, 7 Jul 2025 09:00:00 +0000\r\n\r\nHello.\r\n";
+    let mut world = rig.imap.world();
+    let sent = world.mailbox("Sent");
+    let uid = sent.messages.iter().map(|m| m.uid).max().unwrap_or(0) + 100;
+    sent.messages.push(fake::FakeMessage {
+        uid,
+        flags: "\\Seen".into(),
+        internal_date: " 7-Jul-2025 09:00:00 +0000".into(),
+        body: mail.to_vec(),
+        claimed_size: None,
+    });
+}
+
+/// An account whose server files what is sent itself: the message deleted for good before the
+/// server's copy is there, and Sent read whole meanwhile. The deletion can't wait for that copy
+/// any longer, and the owner is told it may show again, as it does (#2657 review).
+#[test]
+fn a_deletion_before_the_server_filed_its_copy_is_said_when_let_go_of() {
+    let mut rig = Rig::new();
+    rig.s.run("account.edit", &json!({"id": rig.account, "skipSentAppend": true})).unwrap();
+    let id = rig.send("Deleted early");
+    let mut said = rig.sync();
+    rig.s.run("mail.deletePermanently", &json!({"ids": [id]})).unwrap();
+    other_mail_in_sent(&rig);
+    said.extend(rig.sync());
+    assert!(said.iter().any(|s| s.contains("will be shown again")), "{said:?}");
+}
+
+/// An account that puts its own copy in Sent: a copy given up on that never got there, its
+/// message deleted for good, and Sent read whole: the deletion is let go of without a word, for
+/// nothing will show again (#2657 review).
+#[test]
+fn a_deletion_of_a_copy_never_kept_is_let_go_of_quietly() {
+    let mut rig = Rig::new();
+    let id = rig.send("Never there");
+    rig.imap.world().hang_up_on = Some("APPEND".into());
+    for _ in 0..4 {
+        rig.sync();
+    }
+    assert!(!rig.waits(id));
+    rig.imap.world().hang_up_on = None;
+    rig.s.run("mail.deletePermanently", &json!({"ids": [id]})).unwrap();
+    other_mail_in_sent(&rig);
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        said.extend(rig.sync());
+    }
+    assert!(!said.iter().any(|s| s.contains("will be shown again")), "{said:?}");
+    assert!(!rig.s.mailbox.pending.iter().any(|p| p.source().1 == 0), "{:?}", rig.s.mailbox.pending);
+    assert_eq!((rig.here("Never there"), rig.copies_in("", "Never there")), (0, 0));
+}

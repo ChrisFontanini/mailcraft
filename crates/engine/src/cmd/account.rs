@@ -2532,7 +2532,7 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
 // |--------------------------------|-------------------------|------------|-------------|---------|
 // | waiting to go up               | yes (`tries`, `stored`) | marker*    | Some* / None| 0       |
 // | placed, the server said where  | none                    | empty      | Some(flags) | the UID |
-// | placed, the server didn't say  | yes, `stored`, until    | marker     | Some(flags) | 0       |
+// | placed, the server didn't say**| yes, `stored`, until    | marker     | Some(flags) | 0       |
 // |                                | found or the last try   |            |             |         |
 // | given up, may be there         | none                    | marker     | Some        | 0       |
 // | given up, not there            | none                    | empty      | None        | 0       |
@@ -2540,6 +2540,9 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
 // *As the run that sent it filed it (`file_sent`); a message brought back into the account
 // (`Mailbox::sent_copy_marker`) waits with the marker in the wait only, `placed` empty, `synced`
 // None.
+// **Where it was put from (`places_finished`). Moved on here meanwhile, before its last try the
+// message keeps `placed` and `synced` as they were (the wait carries the marker); on its last
+// try it is given up on as "may be there", marker and `synced` both.
 //
 // `stored`: a try may have put it there all the same: it ended during or after its APPEND
 // (`SyncResult::maybe_placed`), or the server took it without saying where (`places_finished`).
@@ -3294,6 +3297,11 @@ fn waited_for(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, folder: I
             copies.entry(id).or_default().push(None);
         }
     }
+    // A server that files what is sent itself (Microsoft's, Google's, or one the account puts no
+    // copy on) may file the copy a deletion waits for after this reading: letting go of that is said.
+    let incoming = mb.account(account).and_then(|a| a.incoming.as_ref()).map(|i| i.host.trim().trim_end_matches('.').to_ascii_lowercase());
+    let files_sent = mb.account(account).is_some_and(|a| a.skip_sent_append)
+        || incoming.is_some_and(|host| mailcraft_model::is_exchange_online(&host) || mailcraft_model::is_gmail_host(&host));
     let mut pending = std::mem::take(&mut mb.pending);
     let mut dropped = false;
     pending.retain_mut(|p| {
@@ -3312,8 +3320,9 @@ fn waited_for(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, folder: I
         };
         let Some((id, uid)) = found else {
             // A deletion of a message the mailbox doesn't have at all has nothing left to do: the
-            // owner isn't told it will show again, for it won't (#2657).
-            dropped |= !(matches!(p, Pending::Delete { .. }) && !copies.contains_key(&message_id));
+            // owner isn't told it will show again, for it won't (#2657); but for one a server
+            // that files sent mail itself may still file (#2657 review).
+            dropped |= !(matches!(p, Pending::Delete { .. }) && !copies.contains_key(&message_id) && !files_sent);
             return false;
         };
         // Taken: another change waiting for the same id finds no copy left.
