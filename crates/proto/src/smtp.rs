@@ -100,11 +100,11 @@ impl<S: Read + Write> Smtp<S> {
 
     /// EHLO (falling back to HELO); remembers and returns what the server offers.
     pub fn hello(&mut self, client_name: &str) -> Result<Extensions, ProtoError> {
+        self.refusal = None;
         // A name that could break the command line is not sent.
         let name = if is_word(client_name) { client_name } else { "localhost" };
         let reply = self.command(&format!("EHLO {name}"))?;
         if reply.code == 250 {
-            self.refusal = None;
             self.ext = extensions(&reply.lines);
             return Ok(self.ext.clone());
         }
@@ -118,7 +118,6 @@ impl<S: Read + Write> Smtp<S> {
             self.refusal = Some(reply.code);
             return Err(self.refused(&reply));
         }
-        self.refusal = None;
         self.ext = Extensions::default();
         Ok(self.ext.clone())
     }
