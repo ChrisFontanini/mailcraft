@@ -5,6 +5,7 @@
 //! never a second set made beside them.
 
 use super::*;
+use mailcraft_model::sync::ImapPlace;
 
 /// The local Sent and Junk folders of [`local_folders`] (Deleted is [`DELETED`]).
 const SENT: Id = 102;
@@ -140,4 +141,36 @@ fn a_folder_made_for_the_job_by_a_run_cut_off_keeps_its_mail() {
     assert_eq!(result.created, [Created { folder: DELETED, remote: "Deleted Items".into() }]);
     assert_eq!((server_uids(&imap, "Deleted Items"), server_uids(&imap, "Trash")), (vec![1], vec![]));
     assert_eq!(sent(&imap, "CREATE"), 0);
+}
+
+#[test]
+fn the_jobs_mailbox_stays_with_an_ordinary_folder_whose_mail_it_holds() {
+    // An ordinary folder "Spam" made here, with a message put into it, and a run cut off after it
+    // made "Spam" on the server and put the copy there; the server has since marked "Spam" as its
+    // junk. The Junk folder, which follows nothing yet, doesn't take it from the folder whose mail
+    // it holds.
+    let mut world = marked_when_asked();
+    world.special_use_on_request = false;
+    world.mailboxes.retain(|m| m.raw != "Spam" && m.raw != "Junk E-mail");
+    let imap = Fake::imap(world);
+    let first = sync(&request(account(Some(&imap), None), local_folders()));
+    let mut folders = without(applied(&local_folders(), &first), "INBOX", &[2]);
+    assert_eq!(remote_of(&folders, JUNK), "");
+    const MINE: Id = 2_000;
+    folders.push(FolderState { id: MINE, ..Default::default() });
+    let mut copy = message(1, "", "Kept");
+    copy.body = [b"X-MailCraft-Place: m4rk-3r\r\n".as_slice(), &copy.body].concat();
+    imap.world().mailboxes.push(mailbox("Spam", "\\HasNoChildren \\Junk", 36, vec![copy]));
+    let place = ImapPlace {
+        message: Message { id: 4_242, subject: "Kept".into(), ..Default::default() },
+        to: String::new(),
+        to_folder: MINE,
+        create: vec!["Spam".into()],
+        marker: "m4rk-3r".into(),
+    };
+    let request = SyncRequest { places: vec![place], ..pushing(&imap, &folders, vec![into(&folders, 2, JUNK, "Junk Email")]) };
+    let result = sync(&request);
+    assert!(result.created.contains(&Created { folder: MINE, remote: "Spam".into() }), "{:?}", result.created);
+    assert!(!result.created.contains(&Created { folder: JUNK, remote: "Spam".into() }), "{:?}", result.created);
+    assert_eq!(server_uids(&imap, "Spam"), [1], "the copy isn't put there twice, nor junk with it");
 }

@@ -202,28 +202,15 @@ pub(crate) fn already_made(
     // The folders, in that order, with the mailbox each would be made as, and the name here of
     // the one the server lists under that name.
     let mut waiting_folders: Vec<(Id, String, String, Option<String>)> = Vec::new();
+    let mut standard_waiting: Vec<(Id, &str, &[String])> = Vec::new();
     for (to, folder, create) in made_now.into_iter().filter_map(moved).chain(places).chain(waiting.into_iter().filter_map(moved)) {
         if create.is_empty() || !seen.insert(folder) {
             continue;
         }
-        // A standard folder that follows no mailbox yet has the one the list gives its job, never
-        // one made beside it under its own name (#1700). Unless the server lists one under that
-        // name already that holds the folder's mail: a run cut off made it for the folder and put
-        // the mail there (#2036), and the push finds it as before.
-        if let Some(there) = push.job_for(folder, jobs) {
-            let named = push.name_below(to, create).ok().and_then(|(raw, remote)| push.listed_under(&raw, &remote)).filter(|m| kinds::selectable(m));
-            let named = named.map(|m| Destination { raw: m.raw.clone(), remote: kinds::remote_name(m) }).filter(|n| n.remote != there.remote);
-            let holds_its_mail = match named {
-                Some(named) => push.holds_mail_of(imap, &[folder], &named)?.is_some(),
-                None => false,
-            };
-            if !holds_its_mail {
-                made.created.push(Created { folder, remote: there.remote.clone() });
-                push.destinations.insert(folder, Some(there));
-                continue;
-            }
-        }
+        // A standard folder that follows no mailbox yet: given its job's mailbox once the waiting
+        // ordinary folders have found theirs (below).
         if !unmade.contains(&folder) {
+            standard_waiting.push((folder, to, create));
             continue;
         }
         let Ok((raw, remote)) = push.name_below(to, create) else { continue };
@@ -278,6 +265,23 @@ pub(crate) fn already_made(
         };
         made.created.push(Created { folder: owner, remote: there.remote.clone() });
         push.destinations.insert(owner, Some(there));
+    }
+    // A standard folder that follows no mailbox yet has the one the list gives its job, never one
+    // made beside it under its own name (#1700), unless a waiting ordinary folder above has it
+    // ([`Push::taken`]: its mail is there). Nor when the server lists one under the name the
+    // folder would be made as that holds the folder's mail: a run cut off made it for the folder
+    // and put the mail there (#2036), and the push finds it as before.
+    for (folder, to, create) in standard_waiting {
+        let Some(there) = push.job_for(folder, jobs) else { continue };
+        let named = push.name_below(to, create).ok().and_then(|(raw, remote)| push.listed_under(&raw, &remote)).filter(|m| kinds::selectable(m));
+        let named = named.map(|m| Destination { raw: m.raw.clone(), remote: kinds::remote_name(m) }).filter(|n| n.remote != there.remote);
+        if let Some(named) = named
+            && push.holds_mail_of(imap, &[folder], &named)?.is_some()
+        {
+            continue;
+        }
+        made.created.push(Created { folder, remote: there.remote.clone() });
+        push.destinations.insert(folder, Some(there));
     }
     made.destinations = push.destinations.into_iter().filter_map(|(folder, there)| Some((folder, there?))).collect();
     made.standard = push.standard;
