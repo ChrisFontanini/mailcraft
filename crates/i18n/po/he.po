@@ -226,7 +226,7 @@ msgid "(no recipients)"
 msgstr "(ללא נמענים)"
 
 #. android, interface, what a command says, why a mail server couldn't be used
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MessageHeader.kt crates/engine/src/cmd/compose.rs crates/engine/src/cmd/graph_drafts.rs crates/engine/src/cmd/graph_send.rs crates/engine/src/cmd/signing.rs crates/engine/src/cmd/snooze.rs crates/mobile/src/sync.rs crates/net/src/sync.rs crates/ui-egui/src/alerts.rs crates/ui-egui/src/mail_view.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/mail_view/server_rows.rs crates/ui-egui/src/people_view.rs crates/ui-egui/src/pick_item.rs crates/ui-egui/src/reading.rs crates/ui-egui/src/reminders.rs crates/ui-egui/src/tasks_view.rs crates/ui-egui/src/windows.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MessageHeader.kt crates/engine/src/cmd/account.rs crates/engine/src/cmd/compose.rs crates/engine/src/cmd/graph_drafts.rs crates/engine/src/cmd/graph_send.rs crates/engine/src/cmd/signing.rs crates/engine/src/cmd/snooze.rs crates/mobile/src/sync.rs crates/net/src/sync.rs crates/ui-egui/src/alerts.rs crates/ui-egui/src/mail_view.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/mail_view/server_rows.rs crates/ui-egui/src/people_view.rs crates/ui-egui/src/pick_item.rs crates/ui-egui/src/reading.rs crates/ui-egui/src/reminders.rs crates/ui-egui/src/tasks_view.rs crates/ui-egui/src/windows.rs
 #, fuzzy
 msgid "(no subject)"
 msgstr "(ללא נושא)"
@@ -4749,6 +4749,18 @@ msgstr "לא ניתן היה לבדוק"
 msgid "Couldn't check for new mail"
 msgstr "לא ניתן לבדוק אם התקבל דואר חדש"
 
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server has a copy of '{subject}', and it won't be tried again: the message stays here."
+msgstr "לא ניתן היה לאשר שבשרת יש עותק של '{subject}', ולא ייעשה ניסיון נוסף: ההודעה נשארת כאן."
+
+#. what a command says
+#: crates/engine/src/cmd/account.rs
+#, fuzzy
+msgid "Couldn't confirm that the server kept a copy of '{subject}' in Sent Items; if it did, it will show there. It won't be tried again."
+msgstr "לא ניתן היה לאשר שהשרת שמר עותק של '{subject}' ב'פריטים שנשלחו'; אם כן, הוא יופיע שם. לא יתבצע ניסיון נוסף."
+
 #. why a mail server couldn't be used
 #: crates/net/src/push.rs
 #, fuzzy
@@ -4780,7 +4792,7 @@ msgid "Couldn't find out whether a new version is out: {why}."
 msgstr "לא ניתן לבדוק אם זמינה גרסה חדשה: {why}."
 
 #. why a mail server couldn't be used
-#: crates/net/src/sync.rs
+#: crates/net/src/push.rs crates/net/src/sync.rs
 #, fuzzy
 msgid "Couldn't keep a copy of \"{subject}\" on the server: {error}"
 msgstr "לא ניתן היה לשמור עותק של \"{subject}\" בשרת: {error}"
@@ -28844,6 +28856,12 @@ msgstr "בארכיון המקוון יש שינויים שטרם הגיעו לש
 msgid "the original is too large to edit as text"
 msgstr "המקור גדול מדי מכדי לערוך אותו כטקסט"
 
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
+msgid "the original signed bytes are missing"
+msgstr "הבתים המקוריים החתומים חסרים"
+
 #. what a command says
 #: crates/model/src/mailbox.rs
 #, fuzzy
@@ -32209,6 +32227,18 @@ msgstr "{phase} · משך: {time}"
 #, fuzzy
 msgid "{phase}: {detail}"
 msgstr "{phase} — פרטים: {detail}"
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
+msgid "{problem} It won't be tried again."
+msgstr "{problem} לא ייעשה ניסיון נוסף."
+
+#. why a mail server couldn't be used
+#: crates/net/src/push.rs
+#, fuzzy
+msgid "{problem}. It won't be tried again."
+msgstr "{problem}. לא ייעשה ניסיון נוסף."
 
 #. interface
 #: crates/ui-egui/src/account_setup/help.rs

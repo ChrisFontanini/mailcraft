@@ -341,6 +341,9 @@ pub(crate) struct ImapWorld {
     /// Once, keep a message put in a mailbox by an APPEND whose line has this in it, and hang up
     /// instead of saying so.
     pub(crate) hang_up_after: Option<String>,
+    /// Header fields (by name, any case) taken out of every message put in a mailbox by an
+    /// APPEND, as a server that rewrites what it keeps would.
+    pub(crate) strip_on_append: Vec<String>,
     /// Hang up half way through the download of any of these UIDs.
     pub(crate) cut_at_uids: Vec<u32>,
     /// Say nothing more, and keep the connection open, from a command whose line has this in it.
@@ -1024,6 +1027,9 @@ fn serve_imap(stream: TcpStream, shared: Arc<Mutex<ImapWorld>>) {
                         return;
                     }
                     let mut world = shared.lock().unwrap();
+                    if !world.strip_on_append.is_empty() {
+                        body = strip_fields(&body, &world.strip_on_append);
+                    }
                     let mailbox = world.mailbox(&name);
                     let uid = mailbox.take_uid();
                     let code = if uidplus { format!("[APPENDUID {} {uid}] ", mailbox.uid_validity) } else { String::new() };
@@ -1443,4 +1449,22 @@ fn serve_smtp(stream: TcpStream, shared: Arc<Mutex<SmtpWorld>>) {
             return;
         }
     }
+}
+
+/// `message` without the header fields named in `names` (any case), folded lines and all.
+fn strip_fields(message: &[u8], names: &[String]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(message);
+    let (head, rest) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let mut kept = Vec::new();
+    let mut dropping = false;
+    for line in head.split("\r\n") {
+        if !line.starts_with([' ', '\t']) {
+            let name = line.split(':').next().unwrap_or_default();
+            dropping = names.iter().any(|n| n.eq_ignore_ascii_case(name));
+        }
+        if !dropping {
+            kept.push(line);
+        }
+    }
+    format!("{}\r\n\r\n{rest}", kept.join("\r\n")).into_bytes()
 }
