@@ -437,7 +437,8 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                                 importance: m.importance,
                                 ..Default::default()
                             });
-                            m.server = Some(ServerMessage { id: made.clone(), folder, gone: false, ..base });
+                            // (A refusal was the source's move's, not the copy's: #1928 review.)
+                            m.server = Some(ServerMessage { id: made.clone(), folder, gone: false, refused_move: None, ..base });
                         }
                         // Gone here meanwhile (or moved out of the account): the server's copy goes too.
                         _ => mb.queued.push(Queued::DeleteMessage { account, id: made.clone(), kept: None }),

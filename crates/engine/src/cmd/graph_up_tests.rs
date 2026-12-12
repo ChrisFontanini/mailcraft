@@ -740,3 +740,20 @@ fn a_refused_move_is_asked_again_after_a_round_trip_here() {
     s.run("mail.move", &json!({"ids": [m], "folder": archive})).unwrap();
     assert_eq!(changes(&s, account).len(), 1, "moved away and back here, the move goes up again");
 }
+
+/// A move that fails here leaves the refusal as it was: nothing is asked again (#1928 review).
+#[test]
+fn a_failed_move_here_keeps_the_refusal() {
+    let (mut s, account, m, _) = setup();
+    s.mailbox.message_mut(m).unwrap().server.as_mut().unwrap().folder = "F-unknown".into();
+    let archive = s.mailbox.folder_of_kind(account, FolderKind::Archive).unwrap();
+    s.run("mail.move", &json!({"ids": [m], "folder": archive})).unwrap();
+    let all = graph_mail_request(&s, account).unwrap().messages;
+    let done = all.into_iter().map(|change| MessageChangeDone { change, outcome: MessageOutcome::Refused { status: 400 }, there: None }).collect();
+    apply_graph_mail(&mut s, result(account, done)).unwrap();
+    let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+    s.mailbox.folder_mut(inbox).unwrap().holds_only = true;
+    assert!(s.mailbox.move_message(m, inbox).is_err());
+    assert_eq!(s.mailbox.message(m).unwrap().server.as_ref().unwrap().refused_move, Some(archive));
+    assert_eq!(changes(&s, account), [], "still not asked again");
+}

@@ -1893,6 +1893,14 @@ pub fn held_for_moving_in(held: &str) -> bool {
 /// Sent Items, moved away by the owner, or a copy made of it. Nor is it a draft just sent that its
 /// server is still to file in Sent Items (#1160): the owner has put it somewhere, and that move
 /// goes up as any other.
+/// Moved on by its owner, once the move is made: a move its server refused is asked again, also
+/// when it comes back to that folder before the next run (#1928 review). A move that fails keeps it.
+fn moved_on(m: &mut Message) {
+    if let Some(server) = m.server.as_mut() {
+        server.refused_move = None;
+    }
+}
+
 fn hold_if_put_in_outbox(m: &mut Message, into_outbox: bool) {
     m.sending = false;
     m.sent_here = false;
@@ -3141,11 +3149,6 @@ impl Mailbox {
                 z.returning = false;
             }
         }
-        // Moved on by its owner: a move its server refused is asked again, also when it comes back
-        // to that folder before the next run (#1928 review).
-        if let Some(server) = self.message_mut(id)?.server.as_mut().filter(|s| s.refused_move.is_some()) {
-            server.refused_move = None;
-        }
         let m = self.message(id).ok_or(not_found("message", id))?;
         if m.returned > 0 {
             // Moved on by its owner: what its server says of it from here on goes as for any other.
@@ -3158,7 +3161,9 @@ impl Mailbox {
         }
         let into_outbox = self.holds_what_is_moved_in(folder);
         if self.move_between_accounts(id, folder, account, &remote, waits)? {
-            hold_if_put_in_outbox(self.message_mut(id)?, into_outbox);
+            let m = self.message_mut(id)?;
+            hold_if_put_in_outbox(m, into_outbox);
+            moved_on(m);
             return Ok(());
         }
         let (uid, synced) = self.imap_side(id, folder, account, &remote, waits)?;
@@ -3166,6 +3171,7 @@ impl Mailbox {
         // (The UID belonged to the old folder.)
         m.lies_in(folder, account, uid, synced);
         hold_if_put_in_outbox(m, into_outbox);
+        moved_on(m);
         Ok(())
     }
 
