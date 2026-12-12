@@ -21,6 +21,8 @@ mod place;
 mod problems_tests;
 mod progress;
 mod search;
+#[cfg(test)]
+mod tokens_tests;
 mod zimbra;
 pub use directory::*;
 pub use drafts::*;
@@ -271,6 +273,9 @@ pub struct Tokens {
     pub refresh: String,
     /// When the access token stops working (Unix seconds).
     pub expires_at: i64,
+    /// When it was handed out (Unix seconds); 0 when that isn't known. With [`Tokens::expires_at`]
+    /// it gives how long the token lives, which the margin before renewing can't exceed.
+    pub issued_at: i64,
     /// Who signed in, as the provider names them (may be empty): for the account's display name.
     pub name: String,
     /// The address the provider knows them by (may be empty).
@@ -302,7 +307,24 @@ impl Tokens {
     /// spare: one that runs out sooner is renewed before a job starts with it, not during it
     /// (#306). `now` is the wall clock, so time the computer spent asleep counts.
     pub fn fresh(&self, now: i64) -> bool {
-        !self.access.is_empty() && self.expires_at.saturating_sub(FRESH_MARGIN) > now
+        self.fresh_for(now, 0)
+    }
+
+    /// Whether the access token is still good for `wanted` seconds after `now`, with the margin
+    /// of [`Tokens::fresh`] to spare. Both together are never more than half the token's life:
+    /// an identity provider's tokens may live five minutes (Keycloak's own setting), and one just
+    /// handed out must count as fresh, or every renewal asks for the next at once.
+    pub fn fresh_for(&self, now: i64, wanted: i64) -> bool {
+        !self.access.is_empty() && self.expires_at.saturating_sub(self.margin(wanted)) > now
+    }
+
+    /// [`FRESH_MARGIN`] and `wanted`, at most half of how long the token lives when that is known.
+    fn margin(&self, wanted: i64) -> i64 {
+        let full = FRESH_MARGIN.saturating_add(wanted.max(0));
+        if self.issued_at <= 0 || self.expires_at <= self.issued_at {
+            return full;
+        }
+        full.min(self.expires_at.saturating_sub(self.issued_at) / 2)
     }
 
     /// Whether these are somebody else's than the account's whose address is `email` and whose
@@ -760,9 +782,8 @@ pub struct ListedFolder {
     pub parent: String,
     /// The last part of its name, as people read it.
     pub name: String,
-    /// It only holds other people's folders (#1863): a level above another user's or a shared
-    /// folder that the server lists as no mailbox, or doesn't list (Dovecot's `shared`,
-    /// `shared/alice`). Its folder here takes no mail and no new folder ([`crate::Folder::holds_only`]).
+    /// It only holds other folders: a level above a shared folder or a Gmail label that does not
+    /// have a mailbox of its own. It takes no mail and no new folder ([`crate::Folder::holds_only`]).
     #[serde(skip_serializing_if = "is_false")]
     pub holds_only: bool,
 }

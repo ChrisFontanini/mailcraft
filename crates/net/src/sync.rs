@@ -23,7 +23,7 @@ use mailcraft_model::sync::{
     FolderDelta, FolderState, GmailLabels, GmailSorted, MAX_GMAIL_MOVES, MAX_TRIES, RemoteFlags, RemoteOp, SyncPhase, SyncRequest, SyncResult,
     SyncStage, SyncStep,
 };
-use mailcraft_model::{Account, Body, FlagStatus, FolderKind, GmailCategory, Id, Message, OAuthProvider, Security, Server};
+use mailcraft_model::{Account, Body, FlagStatus, FolderKind, GmailCategory, Id, Message, OAuthProvider, SaslChoice, Security, Server};
 use mailcraft_proto::ProtoError;
 use mailcraft_proto::imap::{Fetched, FolderStatus, Imap, MAX_STATUS_BATCH, Mailbox, uid_sets};
 use mailcraft_time::{Date, DateTime, Timestamp};
@@ -324,8 +324,15 @@ impl Run<'_> {
 
     /// Definitive refusals are monotonic. OAuth otherwise keeps its existing provider
     /// token-expiry classification; only password runs start with a known false verdict.
+    /// A token the server refused for want of a scope is no refused token: a renewed one won't
+    /// cover mail either, so the window doesn't renew it and try again; what the owner is told
+    /// says to sign in again (#1844 review).
     fn note_auth_error(&mut self, error: &NetError) {
-        if error.is_refused_sign_in() {
+        if error.is_scope_missing() {
+            if self.out.auth_refused != Some(true) {
+                self.out.auth_refused = Some(false);
+            }
+        } else if error.is_refused_sign_in() {
             self.out.auth_refused = Some(true);
         }
     }
@@ -588,7 +595,29 @@ pub fn token_may_go_to(account: &Account, server: &Server, google_host: &str) ->
             }
             Err(NetError::Config(said!("a Microsoft sign-in is only used with Microsoft's own mail servers: this account names another server")))
         }
+        Some(OAuthProvider::Custom) => own_provider_destination(account, &server.host),
     }
+}
+
+/// Where a token from the owner's own identity provider may go: the account's own IMAP and SMTP
+/// servers, and never Microsoft's or Google's (they have providers of their own), nor this
+/// computer outside a test.
+fn own_provider_destination(account: &Account, host: &str) -> Result<(), NetError> {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let named = |server: Option<&Server>| server.is_some_and(|s| s.host.trim().trim_end_matches('.').eq_ignore_ascii_case(&host));
+    if host.is_empty() || !(named(account.incoming.as_ref()) || named(account.outgoing.as_ref())) {
+        return Err(NetError::Config(said!("a sign-in with your identity provider is only used with this account's own mail servers")));
+    }
+    // (Microsoft's mail hosts in every one of its clouds, office365.us and .cn among them, #1844
+    // review.)
+    // (The same check refuses such an account's settings in `account.edit`.)
+    if mailcraft_model::is_microsoft_or_google_host(&host) {
+        return Err(NetError::Config(said!("a sign-in with your identity provider is never sent to Microsoft's or Google's mail servers")));
+    }
+    if crate::transport::is_loopback(&host) && !microsoft_loopback_allowed() {
+        return Err(NetError::Config(said!("a sign-in with your identity provider is only sent to a mail server on this computer in a test")));
+    }
+    Ok(())
 }
 
 /// Whether a fake server on this computer may stand in for Microsoft's mail servers: in this
@@ -690,19 +719,51 @@ fn open_imap_attempt<'a>(
     if imap.is_authenticated() {
         return Ok(imap);
     }
-    if account.oauth.is_some() {
-        imap.authenticate_xoauth2(user, secret)?;
-    } else {
-        let plain = imap.password_uses_plain()?;
-        if expected_plain.is_some_and(|expected| expected != plain) {
-            return Err(NetError::Config(said!("the server changed its password authentication methods; try again later")));
+    match account.oauth.as_ref() {
+        Some(oauth) if oauth.provider == OAuthProvider::Custom => {
+            // What the server takes is known once it has said what it can do.
+            if !imap.offers_mechanism("OAUTHBEARER") && !imap.offers_mechanism("XOAUTH2") {
+                imap.capabilities()?;
+            }
+            let (bearer, xoauth2) = (imap.offers_mechanism("OAUTHBEARER"), imap.offers_mechanism("XOAUTH2"));
+            match token_mechanism(oauth.mechanism, bearer, xoauth2)? {
+                SaslChoice::XOAuth2 => imap.authenticate_xoauth2(user, secret)?,
+                _ => imap.authenticate_oauthbearer(user, server.host.trim(), server.port, secret)?,
+            }
         }
-        // Only the first attempt may fall back to LOGIN: a retry after a refusal keeps the mechanism.
-        let result = imap.authenticate_password_with(user, secret, expected_plain.is_none());
-        *password_refused = imap.password_was_refused().then_some(plain);
-        result?;
+        Some(_) => imap.authenticate_xoauth2(user, secret)?,
+        None => {
+            let plain = imap.password_uses_plain()?;
+            if expected_plain.is_some_and(|expected| expected != plain) {
+                return Err(NetError::Config(said!("the server changed its password authentication methods; try again later")));
+            }
+            // Only the first attempt may fall back to LOGIN: a retry after a refusal keeps the mechanism.
+            let result = imap.authenticate_password_with(user, secret, expected_plain.is_none());
+            *password_refused = imap.password_was_refused().then_some(plain);
+            result?;
+        }
     }
     Ok(imap)
+}
+
+/// How a token from an own identity provider is given to a server that offers OAUTHBEARER
+/// (`bearer`) and XOAUTH2 (`xoauth2`) as it does: the account's choice, when the server offers
+/// it; by itself, OAUTHBEARER first. A server that offers neither (or not the one chosen) is
+/// never shown the token.
+pub(crate) fn token_mechanism(choice: SaslChoice, bearer: bool, xoauth2: bool) -> Result<SaslChoice, NetError> {
+    match (choice, bearer, xoauth2) {
+        (SaslChoice::OAuthBearer | SaslChoice::Auto, true, _) => Ok(SaslChoice::OAuthBearer),
+        (SaslChoice::XOAuth2 | SaslChoice::Auto, _, true) => Ok(SaslChoice::XOAuth2),
+        (SaslChoice::OAuthBearer, false, _) => Err(NetError::Proto(ProtoError::Auth(said!(
+            "the server doesn't take a token with OAUTHBEARER, which this account's OAuth settings ask for"
+        )))),
+        (SaslChoice::XOAuth2, _, false) => {
+            Err(NetError::Proto(ProtoError::Auth(said!("the server doesn't take a token with XOAUTH2, which this account's OAuth settings ask for"))))
+        }
+        (SaslChoice::Auto, false, false) => Err(NetError::Proto(ProtoError::Auth(said!(
+            "the server offers no way to sign in with an access token (neither OAUTHBEARER nor XOAUTH2)"
+        )))),
+    }
 }
 
 /// Retry authentication only, never SMTP or a mailbox operation. The failed stream is
@@ -828,13 +889,11 @@ fn planned<'a>(mailboxes: &'a [Mailbox], tied: &[(&str, FolderKind)], microsoft:
 /// (#991), the first of a name being the one: searching them all for each folder would be a
 /// hundred million comparisons at 10,000 folders.
 ///
-/// A folder of `others` (another user's, or one everyone shares) keeps the server's tree even
-/// where the folders above it can't be opened, or aren't listed at all (Dovecot's `shared` and
-/// `shared/alice` above `shared/alice/INBOX`): those come too, before it, as folders that only
-/// hold others, so that another's `INBOX` is not one more `INBOX` at the top of the account.
-/// Those folders find the folder above them by the server's exact path, spaces and all, so that
-/// `shared/u/Team /x` lies in `shared/u/Team ` and never in a listed `shared/u/Team` beside it.
-fn listed(plan: &[(&Mailbox, FolderKind)], others: &Others) -> Vec<mailcraft_model::sync::ListedFolder> {
+/// Shared folders and Gmail's custom labels keep their hierarchy even when a parent cannot be
+/// opened or isn't listed at all. The missing levels go before their children as folders that
+/// only hold other folders. These folders use the server's exact parent path, spaces and all:
+/// `shared/u/Team /x` lies in `shared/u/Team ` even when `shared/u/Team` is also listed.
+fn listed(plan: &[(&Mailbox, FolderKind)], others: &Others, gmail: bool) -> Vec<mailcraft_model::sync::ListedFolder> {
     let read = plan.get(..plan.len().min(MAX_FOLDERS)).unwrap_or_default();
     // Where each name first comes, trimmed and as the server spells it, and where the first
     // Inbox under any spelling does.
@@ -850,7 +909,7 @@ fn listed(plan: &[(&Mailbox, FolderKind)], others: &Others) -> Vec<mailcraft_mod
         }
     }
     let mut out = Vec::with_capacity(read.len());
-    // The folders made to hold others' folders, by path.
+    // The folders made to hold other folders, by path.
     let mut holders: HashSet<String> = HashSet::new();
     for (mailbox, kind) in read {
         let remote = kinds::remote_name(mailbox);
@@ -859,18 +918,18 @@ fn listed(plan: &[(&Mailbox, FolderKind)], others: &Others) -> Vec<mailcraft_mod
         }
         let name = mailbox.name.trim();
         // The path above is the server's own, spaces and all: it is what a folder made to hold
-        // this one is called on the server. Another's folder looks it up as it is; the
-        // account's own looks it up trimmed, as the names in `by_name` are.
+        // this one is called on the server.
         let (path, leaf) = mailbox.delimiter.and_then(|d| mailbox.name.rsplit_once(d)).unwrap_or(("", name));
         let above = path.trim();
-        let theirs = others.has(mailbox);
+        // A special-use mailbox can be shown as Custom when another mailbox already has its job.
+        let keep_hierarchy = others.has(mailbox) || (gmail && *kind == FolderKind::Custom && kinds::kind_from_flags(mailbox).is_none());
         // The folder it lies in, when that is one of those read too (the Inbox under any
         // spelling: the first so spelt comes no later than one named exactly as `above`).
         let at = if above.is_empty() {
             None
         } else if above.eq_ignore_ascii_case("inbox") {
             first_inbox
-        } else if theirs {
+        } else if keep_hierarchy {
             by_path.get(path).copied()
         } else {
             by_name.get(above).copied()
@@ -879,7 +938,7 @@ fn listed(plan: &[(&Mailbox, FolderKind)], others: &Others) -> Vec<mailcraft_mod
         if parent.is_empty()
             && !above.is_empty()
             && let Some(delimiter) = mailbox.delimiter
-            && theirs
+            && keep_hierarchy
         {
             // The holders count against the folders a listing may have, so that none read is
             // left out for them: past that, the folder's parent is a path nothing here has, and
@@ -895,7 +954,7 @@ fn listed(plan: &[(&Mailbox, FolderKind)], others: &Others) -> Vec<mailcraft_mod
         if parent.is_empty() && !above.is_empty() {
             parent = if above.eq_ignore_ascii_case("inbox") {
                 "INBOX".to_string()
-            } else if theirs {
+            } else if keep_hierarchy {
                 path.to_string()
             } else {
                 above.to_string()
@@ -907,7 +966,7 @@ fn listed(plan: &[(&Mailbox, FolderKind)], others: &Others) -> Vec<mailcraft_mod
     out
 }
 
-/// The folders above one of others' folders, from `path` up, that are not read themselves: each
+/// The folders above `path` that are not read themselves: each
 /// one that isn't in `out` yet goes there, highest first, as an ordinary folder named by the last
 /// part of its path. No more than [`MAX_HOLDER_LEVELS`] of them: of a path deeper than that, the
 /// highest made is at the top of the account. None at all when more would be needed than `room`;
@@ -980,9 +1039,8 @@ fn part_shown<'a>(leaf: &'a str, path: &'a str) -> &'a str {
 fn exchange<'a>(run: &mut Run<'a>, sent: &[Message], host: Host) -> Option<Imap<Stream<'a>>> {
     let request = run.request;
     request.account.incoming.as_ref()?;
-    // A message that went is seen through, also by a run that was called off since: its copy is
-    // kept on the server, and then nothing else is begun.
-    let owed: Vec<Id> = if host.files_sent { Vec::new() } else { sent.iter().map(|m| m.id).collect() };
+    // A copy MailCraft owes is filed even if the run was called off after sending.
+    let owed: Vec<Id> = if host.files_sent || request.account.skip_sent_append { Vec::new() } else { sent.iter().map(|m| m.id).collect() };
     if run.cancelled() && owed.is_empty() {
         return None;
     }
@@ -1057,7 +1115,7 @@ fn exchange<'a>(run: &mut Run<'a>, sent: &[Message], host: Host) -> Option<Imap<
         }
     };
     // The whole tree first: the folders are there to see before their mail is.
-    run.out.listed = listed(&plan, &others);
+    run.out.listed = listed(&plan, &others, host.gmail);
     run.out.listed_all = !run.out.listed.is_empty() && plan.len() <= MAX_FOLDERS;
     run.out.created.extend(made.created.iter().cloned());
     if !run.out.listed.is_empty() {
