@@ -10367,6 +10367,12 @@ msgid "Mail to keep offline:"
 msgstr "Posta da conservare offline:"
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Mail waits in the Outbox for now: {error}"
+msgstr "Per ora la posta attende nella Posta in uscita: {error}"
+
+#. interface
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"

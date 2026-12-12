@@ -8615,6 +8615,11 @@ msgid "Mail to keep offline:"
 msgstr ""
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+msgid "Mail waits in the Outbox for now: {error}"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/smtp_permission.rs
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"
 msgstr ""

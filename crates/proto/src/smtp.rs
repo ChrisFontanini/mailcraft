@@ -330,7 +330,11 @@ impl<S: Read + Write> Smtp<S> {
         self.wire.flush()?;
         let reply = self.reply()?;
         if reply.class() != 2 {
-            self.refusal = Some(reply.code);
+            // Only a 4xx or a 5xx refuses it. Another answer (a 1xx, a 3xx) leaves it unknown
+            // whether the server took it, so `may_have_gone` stays true and it isn't sent again.
+            if reply.class() >= 4 {
+                self.refusal = Some(reply.code);
+            }
             return Err(self.refused(&reply));
         }
         Ok(asked)

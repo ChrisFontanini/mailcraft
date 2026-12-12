@@ -10367,6 +10367,12 @@ msgid "Mail to keep offline:"
 msgstr "Kapcsolat nélkül elérhető levelek:"
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Mail waits in the Outbox for now: {error}"
+msgstr "A levelek egyelőre a Postázandó üzenetek mappában várnak: {error}"
+
+#. interface
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"

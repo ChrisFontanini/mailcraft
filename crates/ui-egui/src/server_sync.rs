@@ -394,6 +394,7 @@ impl MailApp {
             }
             Err(e) if e == NO_BROWSER => {
                 let said = match (self.sync_covers_lists(account), self.sync_tasks_kept(account)) {
+                    _ if self.sync_only_smtp(account) => tl!("Mail waits in the Outbox for now: {error}"),
                     _ if only_shared => tl!("For now, nothing of shared mailboxes is read or sent: {error}"),
                     _ if self.sync_only_tasks(account) => tl!("Tasks stay on this computer for now: {error}"),
                     (true, false) => tl!(

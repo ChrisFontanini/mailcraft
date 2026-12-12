@@ -242,3 +242,21 @@ fn after_the_yes_with_no_tokens_kept_the_retry_goes_with_the_pages_refresh_token
     assert_eq!(*pages.lock().unwrap(), 0, "no second page");
     assert!(app.graph_tokens.get(&owner).is_some_and(|t| t.access.is_empty()), "never the page's access token");
 }
+
+/// The page that couldn't be opened for sending alone: what waits is the mail, and nothing is said
+/// of rules or automatic replies. Not asked again by itself; Ask again stays.
+#[test]
+fn a_browser_that_doesnt_open_says_the_mail_waits() {
+    let (mut app, owner, _, _) = window();
+    app.execute("ui.sync", json!({"account": owner})).unwrap();
+    drive(&mut app);
+    app.dialog = None;
+    app.sync_signed_in(owner, Err(crate::approval::NO_BROWSER.into()), None);
+    let said = app.status_msg.as_ref().map(|(said, _)| said.clone()).unwrap_or_default();
+    assert!(said.contains("Mail waits in the Outbox") && said.contains(crate::approval::NO_BROWSER), "{said}");
+    assert!(!said.contains("automatic replies") && !said.contains("rules"), "{said}");
+    app.sync_ask_tick();
+    assert!(question(&app).is_none(), "not asked again by itself");
+    let (_, _, again) = app.sync_line(owner).expect("a line");
+    assert!(again, "Ask again stays");
+}

@@ -10386,6 +10386,12 @@ msgid "Mail to keep offline:"
 msgstr "ოფლაინ შესანახი ფოსტა:"
 
 #. interface
+#: crates/ui-egui/src/server_sync.rs
+#, fuzzy
+msgid "Mail waits in the Outbox for now: {error}"
+msgstr "ფოსტა ჯერჯერობით «გასაგზავნებში» ელოდება: {error}"
+
+#. interface
 #: crates/ui-egui/src/smtp_permission.rs
 #, fuzzy
 msgid "Mail waits in the Outbox: sending it needs your permission. File › Info › Ask again"

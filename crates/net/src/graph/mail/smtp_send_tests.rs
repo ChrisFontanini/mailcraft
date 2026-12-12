@@ -342,6 +342,12 @@ fn an_answer_after_the_message_that_makes_no_sense_holds_it_as_may_have_gone() {
     let smtp = Fake::smtp(SmtpWorld { after_data: "xyz".into(), ..world() });
     let all = run(&server, Some(&route(&smtp)), vec![up(message(5), "")]);
     assert_eq!(only(&all).outcome, SendOutcome::Held { lost: true, why: String::new() }, "{:?}", all.errors);
+    // One that reads as a reply and refuses nothing (a 3xx, a 1xx) is no better.
+    for odd in ["354 go on", "150 wait"] {
+        let smtp = Fake::smtp(SmtpWorld { after_data: odd.into(), ..world() });
+        let all = run(&server, Some(&route(&smtp)), vec![up(message(5), "")]);
+        assert_eq!(only(&all).outcome, SendOutcome::Held { lost: true, why: String::new() }, "{odd}: {:?}", all.errors);
+    }
     // A 4xx after it: refused, known not to have gone, and tried again next run.
     let smtp = Fake::smtp(SmtpWorld { after_data: "451 4.3.0 try again later".into(), ..world() });
     let all = run(&server, Some(&route(&smtp)), vec![up(message(6), "")]);
