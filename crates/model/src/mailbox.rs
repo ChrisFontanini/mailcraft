@@ -1391,6 +1391,13 @@ pub enum Pending {
     },
 }
 
+/// Whether `marker`, as [`Mailbox::sent_copy_marker`] gave it, is that of a copy of what was sent
+/// coming back to its account: one that may be in Sent Items already, as when it left (its wait's
+/// `stored`, which isn't kept while it is away: taken as so, #2657 review).
+fn sent_copy_back_marker(marker: &str) -> bool {
+    marker.starts_with(crate::sync::SENT_COPY_MARKER)
+}
+
 /// Whether `m` is a message the server has, whose UID in its folder isn't known: a move or a
 /// copy put there went up, the server didn't say the new UID (no UIDPLUS), and the copy has to
 /// come down to be matched by its Message-ID (`synced` is what the server last said of it).
@@ -3410,7 +3417,8 @@ impl Mailbox {
         }
         let marker = self.place_marker(id, "");
         let marker = self.sent_copy_marker(id, account, marker);
-        self.queued.push(Queued::PlaceMessage { account, message: id, marker, copy: false, from: None, tries: 0, stored: false });
+        let stored = sent_copy_back_marker(&marker);
+        self.queued.push(Queued::PlaceMessage { account, message: id, marker, copy: false, from: None, tries: 0, stored });
     }
 
     /// The marker `id` goes up to `account` with: `marker`, unless it is the message, or a copy of
@@ -3669,7 +3677,8 @@ impl Mailbox {
             m.server = None;
             crate::auth_results::forget_stamps(m);
             m.lies_in(folder, to_account, uid, synced);
-            self.queued.push(Queued::PlaceMessage { account: to_account, message: id, marker, copy: false, from, tries: 0, stored: false });
+            let stored = sent_copy_back_marker(&marker);
+            self.queued.push(Queued::PlaceMessage { account: to_account, message: id, marker, copy: false, from, tries: 0, stored });
             return Ok(true);
         }
         if !self.is_graph(from_account) {
@@ -3784,7 +3793,8 @@ impl Mailbox {
             let new = self.add_message(copy)?;
             let marker = self.place_marker(new, &source);
             let marker = self.sent_copy_marker(new, to_account, marker);
-            self.queued.push(Queued::PlaceMessage { account: to_account, message: new, marker, copy: true, from: None, tries: 0, stored: false });
+            let stored = sent_copy_back_marker(&marker);
+            self.queued.push(Queued::PlaceMessage { account: to_account, message: new, marker, copy: true, from: None, tries: 0, stored });
             return Ok(new);
         }
         if from_account != to_account && self.puts_on_server(to_account) {

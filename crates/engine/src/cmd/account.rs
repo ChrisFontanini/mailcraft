@@ -2539,13 +2539,14 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
 //
 // *As the run that sent it filed it (`file_sent`); a message brought back into the account
 // (`Mailbox::sent_copy_marker`) waits with the marker in the wait only, `placed` empty, `synced`
-// None.
+// None, and `stored` (it may be there from before it left).
 // **Where it was put from (`places_finished`). Moved on here meanwhile, before its last try the
 // message keeps `placed` and `synced` as they were (the wait carries the marker); on its last
 // try it is given up on as "may be there", marker and `synced` both.
 //
 // `stored`: a try may have put it there all the same: it ended during or after its APPEND
-// (`SyncResult::maybe_placed`), or the server took it without saying where (`places_finished`).
+// (`SyncResult::maybe_placed`), the server took it without saying where (`places_finished`), or
+// it came back into the account while its copy's deletion waited (`Mailbox::sent_copy_marker`).
 // It stays set across tries. A wait is given up on when its last try is deferred, when the
 // message can't go from here (`sent_copies_that_cannot_go`), or when Sent Items follows no
 // mailbox (`nowhere_for_sent_copies`), all through `give_up_sent_copies`, which tells the owner
@@ -2558,7 +2559,7 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
 //   tried again and that the message stays here.
 // Taken without a UID on its last try (`places_finished`, moved on here meanwhile or not), the
 // wait goes too: "may be there", not told, for the server said it took it. A final refusal
-// (`unplaced`) is "not there", said by the run itself.
+// (`unplaced`) is said by the run itself: "may be there" when `stored`, else "not there".
 //
 // Who reads them:
 // - `matched`, `OnServer::expect`: the copy that comes down in Sent Items is the message's by the
@@ -2574,8 +2575,10 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
 //   it): "may be there", or still waiting, and deleted for good or moved off the account: a
 //   `Pending::Delete` with UID 0 from the remote of Sent Items, found by its Message-ID
 //   (`waited_for`). The next reading of Sent Items in full (one is due every hour, `sync_request`)
-//   settles the change, or lets it go when no copy is there; a server that files sent mail itself
-//   may still be filing it until then. Never for "not there", which leaves none.
+//   settles the change, or lets it go when no copy is there: quietly only when nothing more can
+//   come (the account puts its own copy there, and the limit left nothing out); else the owner
+//   is told it may show again (a server that files sent mail itself may still be filing it).
+//   Never for "not there", which leaves none.
 // - undo (`undo::keep_attached`): a message awaiting its copy is one with `placed` empty; none of
 //   these states is taken for one, so undo leaves their UID-0 changes as they are.
 
@@ -3011,8 +3014,12 @@ fn places_finished(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, plac
         let Some(at) = waiting(mb, *id).filter(|at| *at < mb.queued.len()) else { continue };
         // The copy of a sent message the server wouldn't take, or that couldn't go (said already,
         // with why: not said again, #2657 review): the message stays where it is.
+        // One an earlier try may have put there all the same keeps the copy's marker, so that the
+        // copy is the message's should it come down (#2657 review).
         if matches!(mb.queued.get(at), Some(Queued::PlaceMessage { marker, .. }) if sent_copy(marker)) {
-            sent_copy_kept_here(mb, account, *id);
+            if !(sent_copy_maybe_there(mb, account, *id) && sent_copy_given_up(mb, account, *id)) {
+                sent_copy_kept_here(mb, account, *id);
+            }
             continue;
         }
         let (copy, from) = match mb.queued.remove(at) {
@@ -3277,8 +3284,9 @@ fn awaited(mb: &Mailbox, account: Id, remote: &str) -> Vec<(String, MailIdentity
 /// sender's to choose, so the change goes only when exactly one message of the mailbox has that
 /// id, counted over all that came down, in whatever pieces and runs, and all on its way out of
 /// it, and that message is also the same mail (date, sender, subject and recipients). Otherwise
-/// the change is dropped, and the owner told: it must never reach another message.
-fn waited_for(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, folder: Id, remote: &str, counts: &mut Counts) {
+/// the change is dropped, and the owner told: it must never reach another message. `hidden`: the
+/// limit left some of the mailbox out of what was read.
+fn waited_for(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, (folder, hidden): (Id, bool), remote: &str, counts: &mut Counts) {
     if !mb.pending.iter().any(|p| p.account() == account && p.source() == (remote, 0)) {
         return;
     }
@@ -3321,8 +3329,9 @@ fn waited_for(mb: &mut Mailbox, account: Id, on_server: &mut OnServer, folder: I
         let Some((id, uid)) = found else {
             // A deletion of a message the mailbox doesn't have at all has nothing left to do: the
             // owner isn't told it will show again, for it won't (#2657); but for one a server
-            // that files sent mail itself may still file (#2657 review).
-            dropped |= !(matches!(p, Pending::Delete { .. }) && !copies.contains_key(&message_id) && !files_sent);
+            // that files sent mail itself may still file, and one whose copy may be among what
+            // the limit left out (`hidden`, #2657 review).
+            dropped |= !(matches!(p, Pending::Delete { .. }) && !copies.contains_key(&message_id) && !files_sent && !hidden);
             return false;
         };
         // Taken: another change waiting for the same id finds no copy left.
@@ -4033,7 +4042,9 @@ fn take_in(
         }
     }
     if delta.complete {
-        waited_for(mb, account, on_server, folder, &delta.remote, counts);
+        // (Not read whole when the limit left mail out of it: a copy may be among that, #2657 review.)
+        let hidden = delta.left_out || mb.folder(folder).is_some_and(|f| !f.uid_gaps.is_empty());
+        waited_for(mb, account, on_server, (folder, hidden), &delta.remote, counts);
         // (A copy may be among newer mail the limit left out: the message waits for a reading that has it.)
         if !delta.left_out {
             keep_vanished(mb, on_server, folder, counts);

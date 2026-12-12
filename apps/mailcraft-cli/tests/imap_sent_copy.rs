@@ -1137,7 +1137,7 @@ fn a_copy_taken_without_its_uid_while_moved_on_is_known_to_be_there() {
     assert_eq!(rig.copies_there("Moved, taken"), 1);
     let stored = rig.s.mailbox.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, stored: true, .. } if *message == id));
     let waits = rig.s.mailbox.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, .. } if *message == id));
-    assert!(stored || !waits, "{:?}", rig.s.mailbox.queued);
+    assert!(stored && waits, "{:?}", rig.s.mailbox.queued);
 }
 
 /// A copy given up on while its message was in Sent Items (every APPEND dropped the line: it may
@@ -1325,10 +1325,11 @@ fn a_copy_taken_without_its_uid_while_moved_on_on_its_last_try_is_given_up_on() 
     rig.sync();
     rig.imap.world().refuse.clear();
     let folders = [rig.folder_named("Projects"), rig.s.mailbox.folder_of_kind(rig.account, FolderKind::Sent).unwrap()];
-    for turn in 0..3 {
-        if !rig.waits(id) {
-            break;
-        }
+    // (The refusal by the run that sent it isn't a try of its own: three more, and it is given
+    // up on after the last.)
+    let tries = usize::from(mailcraft_model::sync::MAX_TRIES);
+    for turn in 0..tries {
+        assert!(rig.waits(id), "waits before try {turn}");
         let mut request = sync_request(&rig.s, rig.account).unwrap();
         request.password = PASSWORD.into();
         rig.s.run("mail.move", &json!({"id": id, "folder": folders[turn % 2]})).unwrap();
@@ -1390,4 +1391,94 @@ fn a_deletion_of_a_copy_never_kept_is_let_go_of_quietly() {
     assert!(!said.iter().any(|s| s.contains("will be shown again")), "{said:?}");
     assert!(!rig.s.mailbox.pending.iter().any(|p| p.source().1 == 0), "{:?}", rig.s.mailbox.pending);
     assert_eq!((rig.here("Never there"), rig.copies_in("", "Never there")), (0, 0));
+}
+
+/// The copy kept by the server on a try whose answer was lost, carrying its marker but not its
+/// Message-ID (so the look by Message-ID misses it), then refused outright: the message keeps the
+/// copy's marker, and the copy comes down as it, once (#2657 review).
+#[test]
+fn a_copy_that_may_be_there_then_refused_is_still_known() {
+    let mut rig = Rig::new();
+    rig.imap.world().strip_on_append = vec!["Message-ID".into()];
+    rig.imap.world().hang_up_after = Some("APPEND".into());
+    let id = rig.send("Kept, refused");
+    rig.sync_cut_after(|piece| piece.maybe_placed.contains(&id));
+    rig.imap.world().hang_up_after = None;
+    assert!(rig.waits(id) && rig.copies_there("Kept, refused") == 1);
+    rig.imap.world().answers = vec![("APPEND".into(), "{tag} NO [CANNOT] not taken\r\n".into())];
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        said.extend(rig.sync());
+    }
+    assert_eq!((rig.here("Kept, refused"), rig.copies_there("Kept, refused")), (1, 1), "{said:?}");
+    assert!(rig.message(id).uid != 0, "{said:?}");
+}
+
+/// The copy kept on a try whose answer was lost, the message moved off the account and back:
+/// it may still be there, so a server that can't be searched leaves it carrying its marker, and
+/// the copy comes down as it, once (#2657 review).
+#[test]
+fn a_copy_that_may_be_there_moved_off_and_back_is_still_known() {
+    let mut rig = Rig::new();
+    rig.imap.world().hang_up_after = Some("APPEND".into());
+    let id = rig.send("Off and back");
+    rig.sync_cut_after(|piece| piece.maybe_placed.contains(&id));
+    rig.imap.world().hang_up_after = None;
+    assert!(rig.waits(id) && rig.copies_there("Off and back") == 1);
+    let sent = rig.s.mailbox.folder_of_kind(rig.account, FolderKind::Sent).unwrap();
+    let home = rig.s.mailbox.add_account(mailcraft_model::Account { name: "This computer".into(), ..Default::default() });
+    let local = rig.s.mailbox.folder_of_kind(home, FolderKind::Inbox).unwrap();
+    rig.s.run("mail.move", &json!({"id": id, "folder": local})).unwrap();
+    rig.s.run("mail.move", &json!({"id": id, "folder": sent})).unwrap();
+    let stored = rig.s.mailbox.queued.iter().any(|q| matches!(q, Queued::PlaceMessage { message, stored: true, .. } if *message == id));
+    assert!(stored, "{:?}", rig.s.mailbox.queued);
+}
+
+/// A copy the server may have kept, looked for and found, but whose header the server won't give:
+/// it isn't put there again blind (#2657 review).
+#[test]
+fn a_copy_whose_header_is_refused_is_not_put_there_again() {
+    let mut rig = Rig::new();
+    rig.imap.world().hang_up_after = Some("APPEND".into());
+    let id = rig.send("Header refused");
+    rig.sync_cut_after(|piece| piece.maybe_placed.contains(&id));
+    rig.imap.world().hang_up_after = None;
+    assert!(rig.waits(id) && rig.copies_there("Header refused") == 1);
+    rig.imap.world().refuse = vec!["BODY.PEEK[HEADER]".into()];
+    rig.sync();
+    rig.imap.world().refuse.clear();
+    assert_eq!(rig.copies_there("Header refused"), 1);
+    rig.sync();
+    assert_eq!((rig.here("Header refused"), rig.copies_there("Header refused")), (1, 1));
+}
+
+/// A copy given up on that may be there, its message deleted for good, and a receive limit that
+/// leaves the copy out of what is read of Sent: the deletion isn't let go of without a word
+/// (#2657 review).
+#[test]
+fn a_deletion_whose_copy_the_limit_may_hide_is_not_let_go_of_quietly() {
+    let mut rig = Rig::new();
+    rig.s.prefs.sync_limit = 1;
+    rig.imap.world().strip_on_append = vec!["X-MailCraft-Place".into(), "Message-ID".into()];
+    rig.imap.world().hang_up_after = Some("APPEND".into());
+    let id = rig.send("Hidden");
+    rig.sync_cut_after(|piece| piece.maybe_placed.contains(&id));
+    rig.imap.world().hang_up_after = None;
+    rig.imap.world().strip_on_append.clear();
+    assert!(rig.copies_there("Hidden") == 1);
+    rig.s.run("mail.deletePermanently", &json!({"ids": [id]})).unwrap();
+    other_mail_in_sent(&rig);
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        said.extend(rig.sync());
+    }
+    let waits = rig.s.mailbox.pending.iter().any(|p| p.source().1 == 0);
+    assert!(waits || said.iter().any(|s| s.contains("will be shown again")), "{said:?}");
+}
+
+/// One try that may have kept its copy, deferred: one change, counted once (#2657 review).
+#[test]
+fn a_deferred_try_that_may_have_kept_its_copy_counts_once() {
+    let piece = SyncResult { deferred: vec![7], maybe_placed: vec![7, 8], ..Default::default() };
+    assert_eq!(piece.pushed_count(), 2);
 }

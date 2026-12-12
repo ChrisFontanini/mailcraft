@@ -232,10 +232,15 @@ pub fn switch(s: &mut Session, account: Id) -> Result<Switched, CmdError> {
     // that may not come down (#2657 review; the rules: `account.rs`, above
     // `nowhere_for_sent_copies`). Its copy no longer goes up by IMAP.
     let sent_copy = |marker: &str| marker.starts_with(mailcraft_model::sync::SENT_COPY_MARKER);
-    let waits = |id: Id| {
-        mb.queued.iter().any(|q| matches!(q, mailcraft_model::Queued::PlaceMessage { message, marker, .. } if *message == id && sent_copy(marker)))
-    };
-    let unsure = |m: &mailcraft_model::Message| m.uid == 0 && (waits(m.id) || sent_copy(&m.placed));
+    let waits: std::collections::HashSet<Id> = mb
+        .queued
+        .iter()
+        .filter_map(|q| match q {
+            mailcraft_model::Queued::PlaceMessage { message, marker, .. } if sent_copy(marker) => Some(*message),
+            _ => None,
+        })
+        .collect();
+    let unsure = |m: &mailcraft_model::Message| m.uid == 0 && (waits.contains(&m.id) || sent_copy(&m.placed));
     for m in mb.messages.values().filter(|m| m.account == account) {
         if on_imap(m) && !unsure(m) {
             drop.push(m.id);

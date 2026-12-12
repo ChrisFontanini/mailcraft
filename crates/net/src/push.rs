@@ -824,7 +824,7 @@ impl<'a> Push<'a> {
             // copy that comes down is known (#2657 review).
             let same_id = key.as_ref().filter(|(field, _)| sent_copy && *field == "Message-ID").map(|(_, id)| id.as_str());
             if let (Some((uid_validity, uids)), Some(marker)) = (&before, marker) {
-                match self.carrying(imap, uids, marker, same_id) {
+                match self.carrying(imap, uids, marker, same_id, sent_copy) {
                     Ok(Some((uid, flags))) => {
                         // Put there before: it is the message's copy, with the flags it has there
                         // (what changed here since goes up next).
@@ -841,6 +841,12 @@ impl<'a> Push<'a> {
                         continue;
                     }
                     Ok(None) => {}
+                    // Not settled, the server still there: it waits, as when it can't be looked for.
+                    Err(e) if sent_copy && !e.is_fatal() => {
+                        result.problem(because(looked(), &e));
+                        result.deferred.push(message.id);
+                        continue;
+                    }
                     Err(e) => return self.stop_place(result, looked(), &e, mine, false),
                 }
             }
@@ -897,7 +903,7 @@ impl<'a> Push<'a> {
                         // It is there, and where is found by the next run when this look fails, for
                         // that run looks for it before it puts it there again.
                         match self.copies(imap, &destination, *to_folder, key.as_ref()) {
-                            Ok(Some((validity, now))) => match self.carrying(imap, &now, marker, None) {
+                            Ok(Some((validity, now))) => match self.carrying(imap, &now, marker, None, false) {
                                 Ok(Some((found, _))) => (uid_validity, uid) = (validity, found),
                                 Ok(None) => {}
                                 Err(e) => return self.stop_place(result, looked(), &e, mine, true),
@@ -1014,15 +1020,17 @@ impl<'a> Push<'a> {
     /// newest few are looked at. Another message, however like the copy it is, never is it. With
     /// its UID come the flags the server has of it. `Err`: the connection went, and why. Given
     /// `same_id` (only for the copy of a sent message), the newest that has that Message-ID is
-    /// taken when none carries the marker (#2657 review).
+    /// taken when none carries the marker (#2657 review). With `settled`, a header the server
+    /// refused, when none was found, is that refusal's `Err` rather than `None`.
     fn carrying(
         &mut self,
         imap: &mut Imap<Stream<'_>>,
         uids: &[u32],
         marker: &str,
         same_id: Option<&str>,
+        settled: bool,
     ) -> Result<Option<(u32, RemoteFlags)>, NetError> {
-        let mut by_id = None;
+        let (mut by_id, mut unread) = (None, None);
         for uid in uids.iter().rev().take(MAX_LOOKED_AT) {
             match imap.uid_fetch_header(*uid) {
                 Ok(Some(fetched)) => {
@@ -1036,10 +1044,21 @@ impl<'a> Push<'a> {
                     }
                 }
                 Ok(None) => {}
-                Err(e) => fatal(e)?,
+                Err(e) => {
+                    let e = NetError::from(e);
+                    if e.is_fatal() {
+                        return Err(e);
+                    }
+                    unread = Some(e);
+                }
             }
         }
-        Ok(by_id)
+        // With `settled` (the copy of a sent message, which one of them may be), it is never taken
+        // for missing when a header the server wouldn't give leaves that open (#2657 review).
+        match (by_id, unread) {
+            (None, Some(e)) if settled => Err(e),
+            (by_id, _) => Ok(by_id),
+        }
     }
 
     /// See [`destination`](Self::destination). `Err` is what to tell the owner, and whether the
@@ -1279,7 +1298,7 @@ impl<'a> Push<'a> {
             let key = id.map_or((PLACE_HEADER, marker.to_string()), |id| ("Message-ID", id));
             let went = |e| (there.remote.clone(), e);
             if let Some((_, uids)) = self.copies(imap, there, folder, Some(&key)).map_err(went)?
-                && self.carrying(imap, &uids, marker, None).map_err(went)?.is_some()
+                && self.carrying(imap, &uids, marker, None, false).map_err(went)?.is_some()
             {
                 return Ok(true);
             }

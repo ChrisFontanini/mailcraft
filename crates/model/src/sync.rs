@@ -1072,7 +1072,8 @@ impl SyncResult {
             + self.placed.len()
             + self.unplaced.len()
             + self.deferred.len()
-            + self.maybe_placed.len()
+            // (A deferred one is counted once, whether its try may have kept it or not.)
+            + self.maybe_placed.iter().filter(|id| !self.deferred.contains(id)).count()
             + self.gmail_moved.len()
     }
 
