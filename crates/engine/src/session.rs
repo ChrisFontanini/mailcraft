@@ -3060,17 +3060,17 @@ impl Session {
         let bytes = self.content(id, Part::Attachment(index))?;
         if let Some(old) = self.mailbox.messages.get(&id)
             && let Some(reference) =
-                old.attachments.get(index).filter(|a| !a.is_loaded() && !a.meeting_when_kept && a.is_calendar()).and_then(|a| a.kept)
-            && crate::columns::is_meeting_mail(&bytes)
+                old.attachments.get(index).filter(|a| !a.is_loaded() && a.kept_meeting.is_none() && a.is_calendar()).and_then(|a| a.kept)
+            && let Some(meeting) = crate::columns::read_meeting(&bytes)
         {
-            let matches = |a: &Attachment| a.kept == Some(reference) && !a.is_loaded() && !a.meeting_when_kept && a.is_calendar();
+            let matches = |a: &Attachment| a.kept == Some(reference) && !a.is_loaded() && a.kept_meeting.is_none() && a.is_calendar();
             let remember = |m: &Message| {
                 if !m.attachments.iter().any(matches) {
                     return None;
                 }
                 let mut copy = m.clone();
                 for a in copy.attachments.iter_mut().filter(|a| matches(a)) {
-                    a.meeting_when_kept = true;
+                    a.kept_meeting = Some(meeting);
                 }
                 Some(copy)
             };
@@ -5741,7 +5741,7 @@ fn loaded_into(m: &mut Message, fetch: impl Fn(Part) -> Result<Arc<Vec<u8>>, Cmd
         if let Some(a) = m.attachments.get_mut(i) {
             a.data = bytes;
             a.kept = None;
-            a.meeting_when_kept = false;
+            a.kept_meeting = None;
         }
     }
     Ok(())
