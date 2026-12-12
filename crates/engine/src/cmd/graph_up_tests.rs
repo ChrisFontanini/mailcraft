@@ -722,3 +722,21 @@ fn a_refused_move_that_cant_be_put_back_is_asked_once() {
     s.run("mail.move", &json!({"ids": [m], "folder": archive})).unwrap();
     assert_eq!(changes(&s, account).len(), 1, "a later move to the folder once refused is asked again");
 }
+
+/// A message moved out of the folder its move was refused into, and back before the next run,
+/// is asked again: moving it again tries again (#1928 review).
+#[test]
+fn a_refused_move_is_asked_again_after_a_round_trip_here() {
+    let (mut s, account, m, _) = setup();
+    s.mailbox.message_mut(m).unwrap().server.as_mut().unwrap().folder = "F-unknown".into();
+    let archive = s.mailbox.folder_of_kind(account, FolderKind::Archive).unwrap();
+    s.run("mail.move", &json!({"ids": [m], "folder": archive})).unwrap();
+    let all = graph_mail_request(&s, account).unwrap().messages;
+    let done = all.into_iter().map(|change| MessageChangeDone { change, outcome: MessageOutcome::Refused { status: 400 }, there: None }).collect();
+    apply_graph_mail(&mut s, result(account, done)).unwrap();
+    assert_eq!(changes(&s, account), [], "not asked again while it lies there");
+    let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+    s.run("mail.move", &json!({"ids": [m], "folder": inbox})).unwrap();
+    s.run("mail.move", &json!({"ids": [m], "folder": archive})).unwrap();
+    assert_eq!(changes(&s, account).len(), 1, "moved away and back here, the move goes up again");
+}

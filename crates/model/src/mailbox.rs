@@ -3141,6 +3141,11 @@ impl Mailbox {
                 z.returning = false;
             }
         }
+        // Moved on by its owner: a move its server refused is asked again, also when it comes back
+        // to that folder before the next run (#1928 review).
+        if let Some(server) = self.message_mut(id)?.server.as_mut().filter(|s| s.refused_move.is_some()) {
+            server.refused_move = None;
+        }
         let m = self.message(id).ok_or(not_found("message", id))?;
         if m.returned > 0 {
             // Moved on by its owner: what its server says of it from here on goes as for any other.
