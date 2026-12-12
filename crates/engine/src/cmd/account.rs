@@ -2580,7 +2580,8 @@ pub(super) fn file_sent(mb: &mut Mailbox, account: Id, result: &SyncResult, now:
 //   tried again and that the message stays here.
 // Taken without a UID on its last try (`places_finished`, moved on here meanwhile or not), the
 // wait goes too: "may be there", not told, for the server said it took it. A final refusal
-// (`unplaced`) is said by the run itself: "may be there" when `stored`, else "not there".
+// (`unplaced`) is told by the run itself ("won't be tried again"); its state is then "may be
+// there" when `stored`, else "not there".
 //
 // Who reads them:
 // - `matched`, `OnServer::expect`: the copy that comes down in Sent Items is the message's by the
