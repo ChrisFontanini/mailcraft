@@ -454,7 +454,8 @@ pub enum AccountKind {
     /// Synchronised with an IMAP server; sends through SMTP.
     Imap,
     /// A Microsoft account (Outlook.com, Microsoft 365) whose folders and mail are kept in step
-    /// through Microsoft Graph alone, never by IMAP or SMTP (ADR 0002). It has no server
+    /// through Microsoft Graph alone, never by IMAP or SMTP (ADR 0002), but for a personal one's
+    /// sending, which goes over SMTP (#2603: Microsoft bounces what it sends through Graph). It has no server
     /// settings and signs in with Microsoft ([`Account::oauth`]). One that was kept in step by
     /// IMAP becomes one when its owner switches it ([`GraphSwitch`]).
     Microsoft,
